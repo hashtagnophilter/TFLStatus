@@ -1,16 +1,76 @@
 import logging
+import os
+import json
+from datetime import datetime, timedelta
+
 import azure.functions as func
 import requests
-import json
 from azure.data.tables import TableServiceClient, TableClient
-from datetime import datetime, timedelta
-import os
+
+from generate_visualisations import (
+    analyse_cross_line_correlation,
+    analyse_daily_disruption,
+    analyse_delay_causes,
+    analyse_disruption_streaks,
+    analyse_hourly_heatmap,
+    analyse_peak_vs_offpeak,
+    analyse_reliability,
+    analyse_severity_escalation,
+    analyse_weekly_trend,
+    build_dashboard_payload,
+    download_all_data,
+)
 
 
 app = func.FunctionApp()
 
 from timeliness_function_app import bp
 app.register_blueprint(bp)
+
+
+def _latest_dashboard_payload() -> dict:
+    connection_string = os.environ.get('STORAGE_CONNECTION_STRING', '').strip()
+    if not connection_string:
+        raise ValueError('STORAGE_CONNECTION_STRING is required to read the latest dashboard data from Azure Tables.')
+
+    state_data, delay_data = download_all_data(connection_string)
+    reliability = analyse_reliability(state_data)
+    heatmap = analyse_hourly_heatmap(state_data)
+    correlation = analyse_cross_line_correlation(state_data)
+    causes, causes_by_line = analyse_delay_causes(delay_data)
+    daily_disruption, line_daily = analyse_daily_disruption(state_data)
+    peak_offpeak = analyse_peak_vs_offpeak(state_data)
+    escalations = analyse_severity_escalation(delay_data)
+    streaks = analyse_disruption_streaks(state_data)
+    weekly_trend = analyse_weekly_trend(state_data)
+
+    return build_dashboard_payload(
+        reliability=reliability,
+        heatmap=heatmap,
+        correlation=correlation,
+        causes=causes,
+        causes_by_line=causes_by_line,
+        daily_disruption=daily_disruption,
+        line_daily=line_daily,
+        peak_offpeak=peak_offpeak,
+        escalations=escalations,
+        streaks=streaks,
+        weekly_trend=weekly_trend,
+    )
+
+
+@app.route(route="latest-dashboard", methods=["GET"], auth_level=func.AuthLevel.ANONYMOUS)
+def LatestDashboard(req: func.HttpRequest) -> func.HttpResponse:
+    try:
+        payload = _latest_dashboard_payload()
+        return func.HttpResponse(json.dumps(payload), mimetype="application/json", status_code=200)
+    except Exception as exc:
+        logging.exception('Failed to build live dashboard payload')
+        return func.HttpResponse(
+            json.dumps({"error": str(exc)}),
+            mimetype="application/json",
+            status_code=500,
+        )
 
 
 @app.timer_trigger(schedule="0 */2 * * * *", arg_name="myTimer", run_on_startup=False, use_monitor=False) 
