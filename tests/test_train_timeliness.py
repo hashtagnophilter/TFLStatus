@@ -453,6 +453,15 @@ class TestRuntimePathResolution(unittest.TestCase):
             else:
                 os.environ["WEBSITE_INSTANCE_ID"] = original_website_id
 
+    def test_function_worker_redirects_paths_without_website_instance_id(self):
+        import train_timeliness
+        with patch.dict(os.environ, {"WEBSITE_INSTANCE_ID": ""}), \
+             patch.dict("sys.modules", {"azure_functions_worker": object()}), \
+             patch.object(train_timeliness, "DATA_DIR", Path("timeliness_data")), \
+             patch.object(train_timeliness, "OUTPUT_HTML", Path("timeliness_report.html")):
+            self.assertEqual(get_data_dir(), Path("/tmp/timeliness_data"))
+            self.assertEqual(get_output_html_path(), Path("/tmp/timeliness_report.html"))
+
     def test_azure_runtime_keeps_absolute_paths(self):
         import train_timeliness
         original_data = train_timeliness.DATA_DIR
