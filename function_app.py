@@ -3,6 +3,8 @@ import os
 import json
 from datetime import datetime, timedelta
 
+logging.getLogger("azure.core.pipeline.policies.http_logging_policy").setLevel(logging.WARNING)
+
 import azure.functions as func
 import requests
 from azure.data.tables import TableServiceClient, TableClient
@@ -100,7 +102,6 @@ def TFLMonitor(myTimer: func.TimerRequest) -> None:
         response.raise_for_status()
         
         data = response.json()
-        logging.info(f'TfL API response: {json.dumps(data, indent=2)}')
         
         # Parse line status (TfL returns a list; first element is the line object)
         if not isinstance(data, list) or len(data) == 0:
@@ -293,7 +294,6 @@ def BakerlooMonitor(myTimer: func.TimerRequest) -> None:
         response.raise_for_status()
 
         data = response.json()
-        logging.info(f'TfL API response (Bakerloo): {json.dumps(data, indent=2)}')
 
         if not isinstance(data, list) or len(data) == 0:
             logging.warning('TfL API returned no line data (Bakerloo)')
@@ -447,7 +447,7 @@ def HammersmithCityMonitor(myTimer: func.TimerRequest) -> None:
     connection_string = os.environ.get('STORAGE_CONNECTION_STRING', '')
     if not connection_string or len(connection_string) < 50:
         raise ValueError("STORAGE_CONNECTION_STRING is missing or invalid in App Settings")
-    table_name = 'H&CDelays'
+    table_name = 'HCDelays'
     state_table_name = 'TFLState'
 
     try:
@@ -456,7 +456,6 @@ def HammersmithCityMonitor(myTimer: func.TimerRequest) -> None:
         response.raise_for_status()
 
         data = response.json()
-        logging.info(f'TfL API response (Hammersmith & City): {json.dumps(data, indent=2)}')
 
         if not isinstance(data, list) or len(data) == 0:
             logging.warning('TfL API returned no line data (Hammersmith & City)')
@@ -618,7 +617,6 @@ def CircleMonitor(myTimer: func.TimerRequest) -> None:
         response.raise_for_status()
 
         data = response.json()
-        logging.info(f'TfL API response (Circle): {json.dumps(data, indent=2)}')
 
         if not isinstance(data, list) or len(data) == 0:
             logging.warning('TfL API returned no line data (Circle)')

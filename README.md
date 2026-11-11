@@ -17,7 +17,7 @@ It is designed to detect when service changes from **Good Service** to a delay s
 - Writes delay events to per-line delay tables:
   - `MetropolitanLineDelays` (or `TABLE_NAME` app setting)
   - `BakLineDelays`
-  - `H&CDelays`
+  - `HCDelays`
   - `CircleDelays`
 
 ## Delay tracking behavior
@@ -56,6 +56,21 @@ Set these in Azure Function App settings (and in `local.settings.json` for local
 - `PUBLISH_TO_BLOB` (optional; set to `true` to upload the public dashboard assets)
 
 > Important: `local.settings.json` contains local secrets and should not be committed.
+
+## Monitoring costs
+
+The Function App suppresses informational Azure SDK HTTP request/response traces while retaining warnings and errors. The line monitors also avoid logging full TfL responses; database writes and timer schedules are unchanged. This affects the shared Azure SDK HTTP logger, including blob operations.
+
+To check the effect after deployment, compare equivalent periods using the workspace's `Usage` table:
+
+```kusto
+Usage
+| where TimeGenerated > ago(7d)
+| summarize BillableGB = sumif(Quantity, IsBillable) / 1000 by DataType
+| sort by BillableGB desc
+```
+
+Compare function failures and Cost Management charges as well; billing data can lag. To restore SDK informational traces, remove the logger-level override in `function_app.py` and redeploy. Restoring full TfL response logs requires reverting their removals separately and increases ingestion.
 
 ## Local development quick start
 

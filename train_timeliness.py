@@ -21,6 +21,7 @@ import requests
 import json
 import os
 import logging
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -101,7 +102,7 @@ OUTPUT_HTML = Path(os.environ.get("OUTPUT_HTML", "timeliness_report.html"))
 
 def _is_azure_functions_runtime() -> bool:
     """Return True when running inside Azure Functions."""
-    return bool(os.environ.get("WEBSITE_INSTANCE_ID"))
+    return bool(os.environ.get("WEBSITE_INSTANCE_ID")) or "azure_functions_worker" in sys.modules
 
 
 def _resolve_runtime_path(configured_path: Path) -> Path:
