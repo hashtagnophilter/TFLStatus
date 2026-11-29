@@ -45,7 +45,7 @@ def download_all_data(conn_str):
     state_data = [dict(e) for e in state_client.list_entities()]
     print(f"  {len(state_data)} state records")
 
-    delay_tables = {"MetLineDelays": "metropolitan", "BakLineDelays": "bakerloo", "CircleDelays": "circle"}
+    delay_tables = {"MetLineDelays": "metropolitan", "BakLineDelays": "bakerloo", "HCDelays": "hammersmith-city", "CircleDelays": "circle"}
     delay_data = {}
     for table_name, line_name in delay_tables.items():
         print(f"Downloading {table_name}...")

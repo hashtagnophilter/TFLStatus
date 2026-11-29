@@ -13,6 +13,8 @@ Public URL
 The site is published at:
 https://tflmetropolitandata.z33.web.core.windows.net/
 
+The site's index.html is a copy of the line-status dashboard (tfl_status_dashboard_v2.html), uploaded by generate_visualisations.py when publishing. The timeliness function used to overwrite index.html every 2 minutes; it is no longer deployed. The timeliness files (timeliness_report.html, latest_summary.json, snapshots/) are not used by the status dashboard.
+
 The dashboard fetches its data from:
 https://tflmetropolitandata.z33.web.core.windows.net/latest_dashboard_data.json
 

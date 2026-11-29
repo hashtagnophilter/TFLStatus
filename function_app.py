@@ -1,699 +1,263 @@
+import json
 import logging
+import os
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
 import azure.functions as func
 import requests
-import json
-from azure.data.tables import TableServiceClient, TableClient
-from datetime import datetime, timedelta
-import os
+from azure.core.exceptions import ResourceNotFoundError
+from azure.data.tables import TableServiceClient, UpdateMode
+
+# Azure SDK HTTP request/response logging was the main Log Analytics cost; keep only warnings.
+for _noisy_logger in ("azure", "urllib3"):
+    logging.getLogger(_noisy_logger).setLevel(logging.WARNING)
 
 
 app = func.FunctionApp()
 
-from timeliness_function_app import bp
-app.register_blueprint(bp)
+LONDON = ZoneInfo("Europe/London")
+TFL_STATUS_URL = "https://api.tfl.gov.uk/Line/{line_ids}/Status"
+STATE_TABLE = "TFLState"
+LATEST_TABLE = "TFLLatest"
+LATEST_PARTITION = "latest"
+DELAY_STATUSES = frozenset({
+    "Minor Delays",
+    "Severe Delays",
+    "Part Suspended",
+    "Planned Closure",
+    "Suspended",
+    "Part Closure",
+})
+POLL_INTERVAL = timedelta(minutes=2)
+MAX_POLL_GAP = timedelta(minutes=10)
+BOOTSTRAP_LOOKBACK = timedelta(days=2)
+NOT_OBSERVED = "not observed"
 
 
-@app.timer_trigger(schedule="0 */2 * * * *", arg_name="myTimer", run_on_startup=False, use_monitor=False) 
-def TFLMonitor(myTimer: func.TimerRequest) -> None:
-    # Skip weekends
-    now = datetime.now()
-    if now.weekday() >= 5:  # Saturday=5, Sunday=6
-        logging.info('Skipping weekend execution')
-        return
-    
-    if myTimer.past_due:
-        logging.info('Timer is past due!')
-    
-    # Configuration from app settings with validation
-    connection_string = os.environ.get('STORAGE_CONNECTION_STRING', '')
-    if not connection_string or len(connection_string) < 50:
-        raise ValueError("STORAGE_CONNECTION_STRING is missing or invalid in App Settings")
-    table_name = os.environ.get('TABLE_NAME', 'MetropolitanLineDelays')
-    
-    # State table for previous status (separate partition)
-    state_table_name = 'TFLState'
-    
-    try:
-        # Call TfL API for Metropolitan line
-        url = "https://api.tfl.gov.uk/Line/metropolitan/Status"
-        response = requests.get(url, timeout=10)
-        response.raise_for_status()
-        
-        data = response.json()
-        logging.info(f'TfL API response: {json.dumps(data, indent=2)}')
-        
-        # Parse line status (TfL returns a list; first element is the line object)
-        if not isinstance(data, list) or len(data) == 0:
-            logging.warning('TfL API returned no line data')
-            return
-
-        line = data[0]
-        line_statuses = line.get('lineStatuses', [])
-        if not line_statuses:
-            logging.warning('No line statuses found')
-            return
-
-        current_status = line_statuses[0]
-        status_description = current_status.get('statusSeverityDescription', 'Unknown')
-        status_severity = current_status.get('statusSeverity', 10)
-        reason = current_status.get('reason', '')
-        affected_stops = current_status.get('affectedStops', [])
-        
-        logging.info(f'Metropolitan status: {status_description} (Severity: {status_severity})')
-        
-        # Connect to Azure Table Storage
-        service_client = TableServiceClient.from_connection_string(connection_string)
-        
-        # Check previous status from state table
-        state_table_client = service_client.get_table_client(state_table_name)
-        
-        # Create table if it doesn't exist
-        try:
-            service_client.create_table(state_table_name)
-        except Exception:
-            pass  # Table already exists
-        
-        # Get the most recent status by querying for the latest timestamp
-        previous_status = None
-        previous_timestamp = None
-        try:
-            # Query for the most recent record
-            entities = state_table_client.query_entities(
-                query_filter="PartitionKey eq 'metropolitan'",
-                select=['previous_status', 'timestamp', 'RowKey']
-            )
-            # Get the latest record (sorted by timestamp)
-            latest_entities = sorted(entities, key=lambda x: x['timestamp'], reverse=True)
-            if latest_entities:
-                latest = latest_entities[0]
-                previous_status = latest['previous_status']
-                previous_timestamp = datetime.fromisoformat(latest['timestamp'])
-                logging.info(f'Previous status: {previous_status}')
-        except Exception as e:
-            logging.info(f'No previous state found: {e}')
-        
-        # Define delay statuses
-        delay_statuses = ['Minor Delays', 'Severe Delays', 'Part Suspended', 'Planned Closure']
-        
-        # Detect status change and record delay
-        delay_recorded = False
-        
-        if previous_status == 'Good Service' and status_description in delay_statuses:
-            # Delay started - create new record
-            delay_entity = {
-                'PartitionKey': now.strftime('%Y-%m-%d'),
-                'RowKey': f'metropolitan_{int(now.timestamp())}',
-                'timestamp': now.isoformat(),
-                'start_time': now.isoformat(),
-                'end_time': None,
-                'severity': status_description,
-                'description': status_description,
-                'duration_minutes': None,
-                'reason': reason,
-                'affected_stops': json.dumps([stop['name'] for stop in affected_stops])
-            }
-            
-            table_client = service_client.get_table_client(table_name)
-            try:
-                service_client.create_table(table_name)
-            except Exception:
-                pass  # Table already exists
-            table_client.upsert_entity(delay_entity)
-            
-            logging.info(f'RECORDED NEW DELAY: {status_description} - {reason}')
-            delay_recorded = True
-        
-        elif previous_status in delay_statuses and status_description == 'Good Service':
-            # Delay ended - update latest record
-            today_partition = now.strftime('%Y-%m-%d')
-            table_client = service_client.get_table_client(table_name)
-            try:
-                service_client.create_table(table_name)
-            except Exception:
-                pass  # Table already exists
-            
-            # Find today's latest Metropolitan record
-            latest_rowkey = f'metropolitan_{int(previous_timestamp.timestamp())}'
-            try:
-                delay_entity = table_client.get_entity(partition_key=today_partition, row_key=latest_rowkey)
-                end_time = now.isoformat()
-                duration = int((now - previous_timestamp).total_seconds() / 60)
-                
-                delay_entity['end_time'] = end_time
-                delay_entity['duration_minutes'] = duration
-                
-                table_client.upsert_entity(delay_entity)
-                logging.info(f'UPDATED DELAY END: {duration} minutes - {delay_entity["reason"]}')
-                delay_recorded = True
-            except Exception as e:
-                logging.warning(f'Could not update delay record: {e}')
-        
-        elif previous_status in delay_statuses and status_description in delay_statuses and previous_status != status_description:
-            # Severity changed (e.g., Minor → Severe or Severe → Minor)
-            # Close the previous delay record and start a new one
-            table_client = service_client.get_table_client(table_name)
-            try:
-                service_client.create_table(table_name)
-            except Exception:
-                pass  # Table already exists
-            
-            # Close the previous delay record
-            today_partition = now.strftime('%Y-%m-%d')
-            latest_rowkey = f'metropolitan_{int(previous_timestamp.timestamp())}'
-            try:
-                delay_entity = table_client.get_entity(partition_key=today_partition, row_key=latest_rowkey)
-                end_time = now.isoformat()
-                duration = int((now - previous_timestamp).total_seconds() / 60)
-                
-                delay_entity['end_time'] = end_time
-                delay_entity['duration_minutes'] = duration
-                
-                table_client.upsert_entity(delay_entity)
-                logging.info(f'CLOSED PREVIOUS DELAY: {previous_status} - {duration} minutes')
-            except Exception as e:
-                logging.warning(f'Could not update previous delay record: {e}')
-            
-            # Create new delay record with new severity
-            new_delay_entity = {
-                'PartitionKey': now.strftime('%Y-%m-%d'),
-                'RowKey': f'metropolitan_{int(now.timestamp())}',
-                'timestamp': now.isoformat(),
-                'start_time': now.isoformat(),
-                'end_time': None,
-                'severity': status_description,
-                'description': status_description,
-                'duration_minutes': None,
-                'reason': reason,
-                'affected_stops': json.dumps([stop['name'] for stop in affected_stops])
-            }
-            
-            table_client.upsert_entity(new_delay_entity)
-            logging.info(f'RECORDED SEVERITY CHANGE: {previous_status} → {status_description} - {reason}')
-            delay_recorded = True
-        
-        # Always append new state record with timestamp-based RowKey
-        state_entity = {
-            'PartitionKey': 'metropolitan',
-            'RowKey': f'status_{int(now.timestamp())}',
-            'previous_status': status_description,
-            'timestamp': now.isoformat(),
-            'severity': status_severity,
-            'reason': reason
-        }
-        
-        state_table_client.upsert_entity(state_entity)
-        logging.info(f'State recorded: {status_description}')
-        
-    except requests.exceptions.RequestException as e:
-        logging.error(f'TfL API error: {e}')
-    except Exception as e:
-        logging.error(f'Unexpected error: {str(e)}')
-        raise
+def delay_tables() -> dict:
+    """Line id -> delay table. Line ids are also the TFLState partition and delay RowKey prefix."""
+    return {
+        "metropolitan": os.environ.get("TABLE_NAME", "MetropolitanLineDelays"),
+        "bakerloo": "BakLineDelays",
+        "hammersmith-city": "HCDelays",
+        "circle": "CircleDelays",
+    }
 
 
-@app.timer_trigger(schedule="0 */2 * * * *", arg_name="myTimer", run_on_startup=False, use_monitor=False)
-def BakerlooMonitor(myTimer: func.TimerRequest) -> None:
-    now = datetime.now()
-    if now.weekday() >= 5:
-        logging.info('Skipping weekend execution (Bakerloo)')
+def in_collection_window(now_utc: datetime) -> bool:
+    """Weekdays 05:00 until 01:00 the next morning, Europe/London."""
+    local = now_utc.astimezone(LONDON)
+    if local.hour >= 5:
+        return local.weekday() <= 4
+    if local.hour < 1:
+        return 1 <= local.weekday() <= 5
+    return False
+
+
+# NCRONTAB runs in UTC on Linux, so the schedules cover both GMT and BST and
+# in_collection_window() trims the surplus hour.
+@app.timer_trigger(schedule="0 */2 4-23 * * 1-5", arg_name="timer", run_on_startup=False, use_monitor=False)
+def TfLStatusMonitor(timer: func.TimerRequest) -> None:
+    run_status_check(datetime.now(timezone.utc))
+
+
+@app.timer_trigger(schedule="0 */2 0 * * 2-6", arg_name="timer", run_on_startup=False, use_monitor=False)
+def TfLStatusMonitorLate(timer: func.TimerRequest) -> None:
+    run_status_check(datetime.now(timezone.utc))
+
+
+def run_status_check(now_utc: datetime) -> None:
+    if not in_collection_window(now_utc):
         return
 
-    if myTimer.past_due:
-        logging.info('Timer is past due! (Bakerloo)')
-
-    connection_string = os.environ.get('STORAGE_CONNECTION_STRING', '')
+    connection_string = os.environ.get("STORAGE_CONNECTION_STRING", "")
     if not connection_string or len(connection_string) < 50:
         raise ValueError("STORAGE_CONNECTION_STRING is missing or invalid in App Settings")
-    table_name = 'BakLineDelays'
-    state_table_name = 'TFLState'
 
+    tables = delay_tables()
     try:
-        url = "https://api.tfl.gov.uk/Line/bakerloo/Status"
-        response = requests.get(url, timeout=10)
+        response = requests.get(TFL_STATUS_URL.format(line_ids=",".join(tables)), timeout=10)
         response.raise_for_status()
-
         data = response.json()
-        logging.info(f'TfL API response (Bakerloo): {json.dumps(data, indent=2)}')
-
-        if not isinstance(data, list) or len(data) == 0:
-            logging.warning('TfL API returned no line data (Bakerloo)')
-            return
-
-        line = data[0]
-        line_statuses = line.get('lineStatuses', [])
-        if not line_statuses:
-            logging.warning('No line statuses found (Bakerloo)')
-            return
-
-        current_status = line_statuses[0]
-        status_description = current_status.get('statusSeverityDescription', 'Unknown')
-        status_severity = current_status.get('statusSeverity', 10)
-        reason = current_status.get('reason', '')
-        affected_stops = current_status.get('affectedStops', [])
-
-        logging.info(f'Bakerloo status: {status_description} (Severity: {status_severity})')
-
-        service_client = TableServiceClient.from_connection_string(connection_string)
-        state_table_client = service_client.get_table_client(state_table_name)
-
-        try:
-            service_client.create_table(state_table_name)
-        except Exception:
-            pass
-
-        previous_status = None
-        previous_timestamp = None
-        try:
-            entities = state_table_client.query_entities(
-                query_filter="PartitionKey eq 'bakerloo'",
-                select=['previous_status', 'timestamp', 'RowKey']
-            )
-            latest_entities = sorted(entities, key=lambda x: x['timestamp'], reverse=True)
-            if latest_entities:
-                latest = latest_entities[0]
-                previous_status = latest['previous_status']
-                previous_timestamp = datetime.fromisoformat(latest['timestamp'])
-                logging.info(f'Previous status (Bakerloo): {previous_status}')
-        except Exception as e:
-            logging.info(f'No previous state found (Bakerloo): {e}')
-
-        delay_statuses = ['Minor Delays', 'Severe Delays', 'Part Suspended', 'Planned Closure']
-        delay_recorded = False
-
-        if previous_status == 'Good Service' and status_description in delay_statuses:
-            delay_entity = {
-                'PartitionKey': now.strftime('%Y-%m-%d'),
-                'RowKey': f'bakerloo_{int(now.timestamp())}',
-                'timestamp': now.isoformat(),
-                'start_time': now.isoformat(),
-                'end_time': None,
-                'severity': status_description,
-                'description': status_description,
-                'duration_minutes': None,
-                'reason': reason,
-                'affected_stops': json.dumps([stop['name'] for stop in affected_stops])
-            }
-            table_client = service_client.get_table_client(table_name)
-            try:
-                service_client.create_table(table_name)
-            except Exception:
-                pass
-            table_client.upsert_entity(delay_entity)
-            logging.info(f'RECORDED NEW DELAY (Bakerloo): {status_description} - {reason}')
-            delay_recorded = True
-
-        elif previous_status in delay_statuses and status_description == 'Good Service':
-            today_partition = now.strftime('%Y-%m-%d')
-            table_client = service_client.get_table_client(table_name)
-            try:
-                service_client.create_table(table_name)
-            except Exception:
-                pass
-            latest_rowkey = f'bakerloo_{int(previous_timestamp.timestamp())}'
-            try:
-                delay_entity = table_client.get_entity(partition_key=today_partition, row_key=latest_rowkey)
-                end_time = now.isoformat()
-                duration = int((now - previous_timestamp).total_seconds() / 60)
-                delay_entity['end_time'] = end_time
-                delay_entity['duration_minutes'] = duration
-                table_client.upsert_entity(delay_entity)
-                logging.info(f'UPDATED DELAY END (Bakerloo): {duration} minutes - {delay_entity["reason"]}')
-                delay_recorded = True
-            except Exception as e:
-                logging.warning(f'Could not update delay record (Bakerloo): {e}')
-
-        elif previous_status in delay_statuses and status_description in delay_statuses and previous_status != status_description:
-            table_client = service_client.get_table_client(table_name)
-            try:
-                service_client.create_table(table_name)
-            except Exception:
-                pass
-            today_partition = now.strftime('%Y-%m-%d')
-            latest_rowkey = f'bakerloo_{int(previous_timestamp.timestamp())}'
-            try:
-                delay_entity = table_client.get_entity(partition_key=today_partition, row_key=latest_rowkey)
-                end_time = now.isoformat()
-                duration = int((now - previous_timestamp).total_seconds() / 60)
-                delay_entity['end_time'] = end_time
-                delay_entity['duration_minutes'] = duration
-                table_client.upsert_entity(delay_entity)
-                logging.info(f'CLOSED PREVIOUS DELAY (Bakerloo): {previous_status} - {duration} minutes')
-            except Exception as e:
-                logging.warning(f'Could not update previous delay record (Bakerloo): {e}')
-            new_delay_entity = {
-                'PartitionKey': now.strftime('%Y-%m-%d'),
-                'RowKey': f'bakerloo_{int(now.timestamp())}',
-                'timestamp': now.isoformat(),
-                'start_time': now.isoformat(),
-                'end_time': None,
-                'severity': status_description,
-                'description': status_description,
-                'duration_minutes': None,
-                'reason': reason,
-                'affected_stops': json.dumps([stop['name'] for stop in affected_stops])
-            }
-            table_client.upsert_entity(new_delay_entity)
-            logging.info(f'RECORDED SEVERITY CHANGE (Bakerloo): {previous_status} → {status_description} - {reason}')
-            delay_recorded = True
-
-        state_entity = {
-            'PartitionKey': 'bakerloo',
-            'RowKey': f'status_{int(now.timestamp())}',
-            'previous_status': status_description,
-            'timestamp': now.isoformat(),
-            'severity': status_severity,
-            'reason': reason
-        }
-        state_table_client.upsert_entity(state_entity)
-        logging.info(f'State recorded (Bakerloo): {status_description}')
-
     except requests.exceptions.RequestException as e:
-        logging.error(f'TfL API error (Bakerloo): {e}')
-    except Exception as e:
-        logging.error(f'Unexpected error (Bakerloo): {str(e)}')
-        raise
-# ...existing code...
-
-@app.timer_trigger(schedule="0 */2 * * * *", arg_name="myTimer", run_on_startup=False, use_monitor=False)
-def HammersmithCityMonitor(myTimer: func.TimerRequest) -> None:
-    now = datetime.now()
-    if now.weekday() >= 5:
-        logging.info('Skipping weekend execution (Hammersmith & City)')
+        logging.error(f"TfL API error: {e}")
         return
-
-    if myTimer.past_due:
-        logging.info('Timer is past due! (Hammersmith & City)')
-
-    connection_string = os.environ.get('STORAGE_CONNECTION_STRING', '')
-    if not connection_string or len(connection_string) < 50:
-        raise ValueError("STORAGE_CONNECTION_STRING is missing or invalid in App Settings")
-    table_name = 'H&CDelays'
-    state_table_name = 'TFLState'
-
-    try:
-        url = "https://api.tfl.gov.uk/Line/hammersmith-city/Status"
-        response = requests.get(url, timeout=10)
-        response.raise_for_status()
-
-        data = response.json()
-        logging.info(f'TfL API response (Hammersmith & City): {json.dumps(data, indent=2)}')
-
-        if not isinstance(data, list) or len(data) == 0:
-            logging.warning('TfL API returned no line data (Hammersmith & City)')
-            return
-
-        line = data[0]
-        line_statuses = line.get('lineStatuses', [])
-        if not line_statuses:
-            logging.warning('No line statuses found (Hammersmith & City)')
-            return
-
-        current_status = line_statuses[0]
-        status_description = current_status.get('statusSeverityDescription', 'Unknown')
-        status_severity = current_status.get('statusSeverity', 10)
-        reason = current_status.get('reason', '')
-        affected_stops = current_status.get('affectedStops', [])
-
-        logging.info(f'Hammersmith & City status: {status_description} (Severity: {status_severity})')
-
-        service_client = TableServiceClient.from_connection_string(connection_string)
-        state_table_client = service_client.get_table_client(state_table_name)
-
-        try:
-            service_client.create_table(state_table_name)
-        except Exception:
-            pass
-
-        previous_status = None
-        previous_timestamp = None
-        try:
-            entities = state_table_client.query_entities(
-                query_filter="PartitionKey eq 'hammersmith-city'",
-                select=['previous_status', 'timestamp', 'RowKey']
-            )
-            latest_entities = sorted(entities, key=lambda x: x['timestamp'], reverse=True)
-            if latest_entities:
-                latest = latest_entities[0]
-                previous_status = latest['previous_status']
-                previous_timestamp = datetime.fromisoformat(latest['timestamp'])
-                logging.info(f'Previous status (Hammersmith & City): {previous_status}')
-        except Exception as e:
-            logging.info(f'No previous state found (Hammersmith & City): {e}')
-
-        delay_statuses = ['Minor Delays', 'Severe Delays', 'Part Suspended', 'Planned Closure']
-        delay_recorded = False
-
-        if previous_status == 'Good Service' and status_description in delay_statuses:
-            delay_entity = {
-                'PartitionKey': now.strftime('%Y-%m-%d'),
-                'RowKey': f'hammersmith-city_{int(now.timestamp())}',
-                'timestamp': now.isoformat(),
-                'start_time': now.isoformat(),
-                'end_time': None,
-                'severity': status_description,
-                'description': status_description,
-                'duration_minutes': None,
-                'reason': reason,
-                'affected_stops': json.dumps([stop['name'] for stop in affected_stops])
-            }
-            table_client = service_client.get_table_client(table_name)
-            try:
-                service_client.create_table(table_name)
-            except Exception:
-                pass
-            table_client.upsert_entity(delay_entity)
-            logging.info(f'RECORDED NEW DELAY (Hammersmith & City): {status_description} - {reason}')
-            delay_recorded = True
-
-        elif previous_status in delay_statuses and status_description == 'Good Service':
-            today_partition = now.strftime('%Y-%m-%d')
-            table_client = service_client.get_table_client(table_name)
-            try:
-                service_client.create_table(table_name)
-            except Exception:
-                pass
-            latest_rowkey = f'hammersmith-city_{int(previous_timestamp.timestamp())}'
-            try:
-                delay_entity = table_client.get_entity(partition_key=today_partition, row_key=latest_rowkey)
-                end_time = now.isoformat()
-                duration = int((now - previous_timestamp).total_seconds() / 60)
-                delay_entity['end_time'] = end_time
-                delay_entity['duration_minutes'] = duration
-                table_client.upsert_entity(delay_entity)
-                logging.info(f'UPDATED DELAY END (Hammersmith & City): {duration} minutes - {delay_entity["reason"]}')
-                delay_recorded = True
-            except Exception as e:
-                logging.warning(f'Could not update delay record (Hammersmith & City): {e}')
-
-        elif previous_status in delay_statuses and status_description in delay_statuses and previous_status != status_description:
-            table_client = service_client.get_table_client(table_name)
-            try:
-                service_client.create_table(table_name)
-            except Exception:
-                pass
-            today_partition = now.strftime('%Y-%m-%d')
-            latest_rowkey = f'hammersmith-city_{int(previous_timestamp.timestamp())}'
-            try:
-                delay_entity = table_client.get_entity(partition_key=today_partition, row_key=latest_rowkey)
-                end_time = now.isoformat()
-                duration = int((now - previous_timestamp).total_seconds() / 60)
-                delay_entity['end_time'] = end_time
-                delay_entity['duration_minutes'] = duration
-                table_client.upsert_entity(delay_entity)
-                logging.info(f'CLOSED PREVIOUS DELAY (Hammersmith & City): {previous_status} - {duration} minutes')
-            except Exception as e:
-                logging.warning(f'Could not update previous delay record (Hammersmith & City): {e}')
-            new_delay_entity = {
-                'PartitionKey': now.strftime('%Y-%m-%d'),
-                'RowKey': f'hammersmith-city_{int(now.timestamp())}',
-                'timestamp': now.isoformat(),
-                'start_time': now.isoformat(),
-                'end_time': None,
-                'severity': status_description,
-                'description': status_description,
-                'duration_minutes': None,
-                'reason': reason,
-                'affected_stops': json.dumps([stop['name'] for stop in affected_stops])
-            }
-            table_client.upsert_entity(new_delay_entity)
-            logging.info(f'RECORDED SEVERITY CHANGE (Hammersmith & City): {previous_status} → {status_description} - {reason}')
-            delay_recorded = True
-
-        state_entity = {
-            'PartitionKey': 'hammersmith-city',
-            'RowKey': f'status_{int(now.timestamp())}',
-            'previous_status': status_description,
-            'timestamp': now.isoformat(),
-            'severity': status_severity,
-            'reason': reason
-        }
-        state_table_client.upsert_entity(state_entity)
-        logging.info(f'State recorded (Hammersmith & City): {status_description}')
-
-    except requests.exceptions.RequestException as e:
-        logging.error(f'TfL API error (Hammersmith & City): {e}')
-    except Exception as e:
-        logging.error(f'Unexpected error (Hammersmith & City): {str(e)}')
-        raise
-
-@app.timer_trigger(schedule="0 */2 * * * *", arg_name="myTimer", run_on_startup=False, use_monitor=False)
-def CircleMonitor(myTimer: func.TimerRequest) -> None:
-    now = datetime.now()
-    if now.weekday() >= 5:
-        logging.info('Skipping weekend execution (Circle)')
+    if not isinstance(data, list):
+        logging.warning("TfL API returned no line data")
         return
+    lines = {line.get("id"): line for line in data if isinstance(line, dict)}
 
-    if myTimer.past_due:
-        logging.info('Timer is past due! (Circle)')
+    service = TableServiceClient.from_connection_string(connection_string)
+    pointers = {e["RowKey"]: e for e in _query(service, LATEST_TABLE, f"PartitionKey eq '{LATEST_PARTITION}'")}
+    now = now_utc.astimezone(timezone.utc).replace(tzinfo=None)
 
-    connection_string = os.environ.get('STORAGE_CONNECTION_STRING', '')
-    if not connection_string or len(connection_string) < 50:
-        raise ValueError("STORAGE_CONNECTION_STRING is missing or invalid in App Settings")
-    table_name = 'CircleDelays'
-    state_table_name = 'TFLState'
-
-    try:
-        url = "https://api.tfl.gov.uk/Line/circle/Status"
-        response = requests.get(url, timeout=10)
-        response.raise_for_status()
-
-        data = response.json()
-        logging.info(f'TfL API response (Circle): {json.dumps(data, indent=2)}')
-
-        if not isinstance(data, list) or len(data) == 0:
-            logging.warning('TfL API returned no line data (Circle)')
-            return
-
-        line = data[0]
-        line_statuses = line.get('lineStatuses', [])
-        if not line_statuses:
-            logging.warning('No line statuses found (Circle)')
-            return
-
-        current_status = line_statuses[0]
-        status_description = current_status.get('statusSeverityDescription', 'Unknown')
-        status_severity = current_status.get('statusSeverity', 10)
-        reason = current_status.get('reason', '')
-        affected_stops = current_status.get('affectedStops', [])
-
-        logging.info(f'Circle status: {status_description} (Severity: {status_severity})')
-
-        service_client = TableServiceClient.from_connection_string(connection_string)
-        state_table_client = service_client.get_table_client(state_table_name)
-
+    failed = []
+    for line_id, delay_table in tables.items():
+        statuses = (lines.get(line_id) or {}).get("lineStatuses") or []
+        if not statuses:
+            logging.warning(f"{line_id}: no status in TfL response")
+            continue
         try:
-            service_client.create_table(state_table_name)
-        except Exception:
-            pass
-
-        previous_status = None
-        previous_timestamp = None
-        try:
-            entities = state_table_client.query_entities(
-                query_filter="PartitionKey eq 'circle'",
-                select=['previous_status', 'timestamp', 'RowKey']
-            )
-            latest_entities = sorted(entities, key=lambda x: x['timestamp'], reverse=True)
-            if latest_entities:
-                latest = latest_entities[0]
-                previous_status = latest['previous_status']
-                previous_timestamp = datetime.fromisoformat(latest['timestamp'])
-                logging.info(f'Previous status (Circle): {previous_status}')
+            _process_line(service, line_id, delay_table, statuses[0], pointers.get(line_id), now)
         except Exception as e:
-            logging.info(f'No previous state found (Circle): {e}')
+            logging.error(f"{line_id}: {e}")
+            failed.append(line_id)
 
-        delay_statuses = ['Minor Delays', 'Severe Delays', 'Part Suspended', 'Planned Closure']
-        delay_recorded = False
+    if failed:
+        raise RuntimeError(f"Status check failed for: {', '.join(failed)}")
 
-        if previous_status == 'Good Service' and status_description in delay_statuses:
-            delay_entity = {
-                'PartitionKey': now.strftime('%Y-%m-%d'),
-                'RowKey': f'circle_{int(now.timestamp())}',
-                'timestamp': now.isoformat(),
-                'start_time': now.isoformat(),
-                'end_time': None,
-                'severity': status_description,
-                'description': status_description,
-                'duration_minutes': None,
-                'reason': reason,
-                'affected_stops': json.dumps([stop['name'] for stop in affected_stops])
-            }
-            table_client = service_client.get_table_client(table_name)
-            try:
-                service_client.create_table(table_name)
-            except Exception:
-                pass
-            table_client.upsert_entity(delay_entity)
-            logging.info(f'RECORDED NEW DELAY (Circle): {status_description} - {reason}')
-            delay_recorded = True
 
-        elif previous_status in delay_statuses and status_description == 'Good Service':
-            today_partition = now.strftime('%Y-%m-%d')
-            table_client = service_client.get_table_client(table_name)
-            try:
-                service_client.create_table(table_name)
-            except Exception:
-                pass
-            latest_rowkey = f'circle_{int(previous_timestamp.timestamp())}'
-            try:
-                delay_entity = table_client.get_entity(partition_key=today_partition, row_key=latest_rowkey)
-                end_time = now.isoformat()
-                duration = int((now - previous_timestamp).total_seconds() / 60)
-                delay_entity['end_time'] = end_time
-                delay_entity['duration_minutes'] = duration
-                table_client.upsert_entity(delay_entity)
-                logging.info(f'UPDATED DELAY END (Circle): {duration} minutes - {delay_entity["reason"]}')
-                delay_recorded = True
-            except Exception as e:
-                logging.warning(f'Could not update delay record (Circle): {e}')
+def _process_line(service, line_id: str, delay_table: str, line_status: dict, pointer, now: datetime) -> None:
+    status = line_status.get("statusSeverityDescription", "Unknown")
+    severity = line_status.get("statusSeverity", 10)
+    reason = line_status.get("reason") or ""
 
-        elif previous_status in delay_statuses and status_description in delay_statuses and previous_status != status_description:
-            table_client = service_client.get_table_client(table_name)
-            try:
-                service_client.create_table(table_name)
-            except Exception:
-                pass
-            today_partition = now.strftime('%Y-%m-%d')
-            latest_rowkey = f'circle_{int(previous_timestamp.timestamp())}'
-            try:
-                delay_entity = table_client.get_entity(partition_key=today_partition, row_key=latest_rowkey)
-                end_time = now.isoformat()
-                duration = int((now - previous_timestamp).total_seconds() / 60)
-                delay_entity['end_time'] = end_time
-                delay_entity['duration_minutes'] = duration
-                table_client.upsert_entity(delay_entity)
-                logging.info(f'CLOSED PREVIOUS DELAY (Circle): {previous_status} - {duration} minutes')
-            except Exception as e:
-                logging.warning(f'Could not update previous delay record (Circle): {e}')
-            new_delay_entity = {
-                'PartitionKey': now.strftime('%Y-%m-%d'),
-                'RowKey': f'circle_{int(now.timestamp())}',
-                'timestamp': now.isoformat(),
-                'start_time': now.isoformat(),
-                'end_time': None,
-                'severity': status_description,
-                'description': status_description,
-                'duration_minutes': None,
-                'reason': reason,
-                'affected_stops': json.dumps([stop['name'] for stop in affected_stops])
-            }
-            table_client.upsert_entity(new_delay_entity)
-            logging.info(f'RECORDED SEVERITY CHANGE (Circle): {previous_status} → {status_description} - {reason}')
-            delay_recorded = True
+    if pointer is None:
+        pointer = _bootstrap_pointer(service, line_id, delay_table, now)
+    previous_status = pointer.get("status")
+    last_seen = _parse_time(pointer.get("last_seen"))
+    open_delay = _pointer_open_delay(pointer)
 
-        state_entity = {
-            'PartitionKey': 'circle',
-            'RowKey': f'status_{int(now.timestamp())}',
-            'previous_status': status_description,
-            'timestamp': now.isoformat(),
-            'severity': status_severity,
-            'reason': reason
-        }
-        state_table_client.upsert_entity(state_entity)
-        logging.info(f'State recorded (Circle): {status_description}')
+    _upsert(service, STATE_TABLE, {
+        "PartitionKey": line_id,
+        "RowKey": f"status_{_epoch(now)}",
+        "previous_status": status,  # Historic name: holds the status at this poll.
+        "timestamp": now.isoformat(),
+        "severity": severity,
+        "reason": reason,
+    })
 
-    except requests.exceptions.RequestException as e:
-        logging.error(f'TfL API error (Circle): {e}')
-    except Exception as e:
-        logging.error(f'Unexpected error (Circle): {str(e)}')
-        raise
+    if last_seen is None or now - last_seen > MAX_POLL_GAP:
+        # Polling paused (overnight, weekend or outage): the real end time is unknown.
+        if open_delay and last_seen is not None:
+            _close_delay(service, line_id, delay_table, open_delay, last_seen + POLL_INTERVAL, NOT_OBSERVED, True)
+        open_delay = None
+        previous_status = None
+
+    if open_delay and status != previous_status:
+        _close_delay(service, line_id, delay_table, open_delay, now, status, False)
+        open_delay = None
+
+    if status in DELAY_STATUSES and open_delay is None:
+        open_delay = _start_delay(service, line_id, delay_table, line_status, status, reason, now)
+
+    latest = {
+        "PartitionKey": LATEST_PARTITION,
+        "RowKey": line_id,
+        "status": status,
+        "severity": severity,
+        "last_seen": now.isoformat(),
+    }
+    if open_delay:
+        latest.update(
+            open_delay_pk=open_delay[0],
+            open_delay_rk=open_delay[1],
+            open_delay_start=open_delay[2].isoformat(),
+        )
+    _upsert(service, LATEST_TABLE, latest, mode=UpdateMode.REPLACE)
+
+
+def _start_delay(service, line_id, delay_table, line_status, status, reason, now):
+    affected_stops = line_status.get("affectedStops") or []
+    entity = {
+        "PartitionKey": now.strftime("%Y-%m-%d"),
+        "RowKey": f"{line_id}_{_epoch(now)}",
+        "timestamp": now.isoformat(),
+        "start_time": now.isoformat(),
+        "severity": status,
+        "description": status,
+        "reason": reason,
+        "affected_stops": json.dumps([stop.get("name") for stop in affected_stops]),
+    }
+    _upsert(service, delay_table, entity)
+    logging.info(f"{line_id}: delay started: {status} - {reason}")
+    return entity["PartitionKey"], entity["RowKey"], now
+
+
+def _close_delay(service, line_id, delay_table, open_delay, end, ended_by, estimated) -> None:
+    partition_key, row_key, start = open_delay
+    duration = max(0, round((end - start).total_seconds() / 60))
+    try:
+        service.get_table_client(delay_table).update_entity({
+            "PartitionKey": partition_key,
+            "RowKey": row_key,
+            "end_time": end.isoformat(),
+            "duration_minutes": duration,
+            "ended_by": ended_by,
+            "end_estimated": estimated,
+        }, mode=UpdateMode.MERGE)
+    except ResourceNotFoundError:
+        logging.warning(f"{line_id}: open delay {partition_key}/{row_key} not found; end not recorded")
+        return
+    logging.info(f"{line_id}: delay ended after {duration} min ({ended_by})")
+
+
+def _bootstrap_pointer(service, line_id, delay_table, now) -> dict:
+    """Rebuild the TFLLatest pointer from recent history (first run, or pointer table lost)."""
+    since = _epoch(now - BOOTSTRAP_LOOKBACK)
+    rows = _query(
+        service,
+        STATE_TABLE,
+        f"PartitionKey eq '{line_id}' and RowKey ge 'status_{since}'",
+        select=["RowKey", "previous_status", "timestamp"],
+    )
+    latest = max(rows, key=lambda r: r["RowKey"], default=None)
+    if latest is None:
+        return {}
+
+    pointer = {"status": latest.get("previous_status"), "last_seen": latest.get("timestamp")}
+    last_seen = _parse_time(pointer["last_seen"])
+    if pointer["status"] not in DELAY_STATUSES or last_seen is None:
+        return pointer
+
+    candidates = [
+        r for r in _query(
+            service,
+            delay_table,
+            f"PartitionKey ge '{(last_seen - timedelta(days=1)):%Y-%m-%d}'",
+            select=["PartitionKey", "RowKey", "start_time", "end_time"],
+        )
+        if r["RowKey"].startswith(f"{line_id}_") and r.get("start_time") and not r.get("end_time")
+    ]
+    if candidates:
+        row = max(candidates, key=lambda r: r["start_time"])
+        pointer.update(
+            open_delay_pk=row["PartitionKey"],
+            open_delay_rk=row["RowKey"],
+            open_delay_start=row["start_time"],
+        )
+    return pointer
+
+
+def _pointer_open_delay(pointer):
+    if pointer.get("open_delay_rk") and pointer.get("open_delay_start"):
+        return pointer["open_delay_pk"], pointer["open_delay_rk"], _parse_time(pointer["open_delay_start"])
+    return None
+
+
+def _query(service, table_name, query_filter, select=None) -> list:
+    try:
+        return list(service.get_table_client(table_name).query_entities(query_filter=query_filter, select=select))
+    except ResourceNotFoundError:
+        return []
+
+
+def _upsert(service, table_name, entity, mode=UpdateMode.MERGE) -> None:
+    client = service.get_table_client(table_name)
+    try:
+        client.upsert_entity(entity, mode=mode)
+    except ResourceNotFoundError:
+        service.create_table_if_not_exists(table_name)
+        client.upsert_entity(entity, mode=mode)
+
+
+def _parse_time(value):
+    if not value:
+        return None
+    parsed = datetime.fromisoformat(value) if isinstance(value, str) else value
+    return parsed.astimezone(timezone.utc).replace(tzinfo=None) if parsed.tzinfo else parsed
+
+
+def _epoch(naive_utc: datetime) -> int:
+    return int(naive_utc.replace(tzinfo=timezone.utc).timestamp())

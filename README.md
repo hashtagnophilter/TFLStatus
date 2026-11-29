@@ -5,30 +5,79 @@ It is designed to detect when service changes from **Good Service** to a delay s
 
 ## What this project does
 
-- Monitors these lines on a timer:
+- Monitors these lines with one shared routine (`run_status_check`):
   - Metropolitan
   - Bakerloo
   - Hammersmith & City
   - Circle
-- Runs every 2 minutes (`0 */2 * * * *`)
-- Skips weekend execution (Saturday/Sunday)
-- Calls the TfL line status API for each line
-- Writes status history to a shared `TFLState` table
+- Polls every 2 minutes, **weekdays 05:00–01:00 London time** only (Friday's late tail runs until Saturday 01:00; nothing runs at weekends or overnight)
+- Makes one TfL API call per run for all four lines (`/Line/metropolitan,bakerloo,hammersmith-city,circle/Status`)
+- Appends a status history row per line to the shared `TFLState` table
 - Writes delay events to per-line delay tables:
-  - `MetropolitanLineDelays` (or `TABLE_NAME` app setting)
+  - `MetropolitanLineDelays` (or `TABLE_NAME` app setting; production uses `MetLineDelays`)
   - `BakLineDelays`
-  - `H&CDelays`
+  - `HCDelays`
   - `CircleDelays`
+
+### Schedule
+
+Timer triggers on Linux Flex Consumption use UTC, so two triggers cover the London window and the code drops the extra hour that GMT/BST adds:
+
+| Function | NCRONTAB (UTC) | Covers |
+|---|---|---|
+| `TfLStatusMonitor` | `0 */2 4-23 * * 1-5` | Mon–Fri daytime and evening |
+| `TfLStatusMonitorLate` | `0 */2 0 * * 2-6` | 00:00–01:00 after each weekday |
+
+`in_collection_window()` checks the time in `Europe/London`. Runs outside the window return straight away without calling TfL or storage.
+
+## Storage tables
+
+| Table | Keys | Contents |
+|---|---|---|
+| `TFLState` | PK = line id, RK = `status_<unix epoch>` | One row per line per poll: `timestamp` (naive UTC), `previous_status`, `severity`, `reason`. **`previous_status` is misnamed: it holds the status at that poll.** The name is kept because the dashboard reads it. |
+| `TFLLatest` | PK = `latest`, RK = line id | Pointer to each line's latest poll: `status`, `severity`, `last_seen` and any open delay (`open_delay_pk`, `open_delay_rk`, `open_delay_start`). Each run reads this in one query instead of scanning `TFLState`. It is rebuilt automatically from the last 2 days of `TFLState` if missing. |
+| Delay tables | PK = UTC date `YYYY-MM-DD`, RK = `<line id>_<epoch>` | One row per delay period (see below). |
 
 ## Delay tracking behavior
 
-For each line, the function records:
+Tracked statuses: `Minor Delays`, `Severe Delays`, `Part Suspended`, `Planned Closure`, `Suspended`, `Part Closure`.
 
-- A **new delay** when status moves from `Good Service` to a delay type (`Minor Delays`, `Severe Delays`, `Part Suspended`, `Planned Closure`)
-- A **delay end** when status returns to `Good Service` (including calculated `duration_minutes`)
-- A **severity change** by closing the previous delay record and opening a new one
+- A **delay opens** when a line's status becomes a tracked status, from any other status.
+- A **delay closes** at the first poll showing a different status, whatever it is (for example `Good Service`, `Service Closed` or another tracked status). The row gets `end_time`, `duration_minutes` (rounded from `start_time`), `ended_by` = the new status and `end_estimated = false`.
+- A **severity change** closes the current row and opens a new one.
+- A **polling break** of more than 10 minutes (overnight, weekend or outage) closes any open delay at the last poll + 2 minutes, with `ended_by = "not observed"` and `end_estimated = true`. If the line is still delayed, a new row opens.
 
-Stored fields include timestamps, severity, reason text, and affected stops.
+Delay rows also store `timestamp`, `severity`, `reason` and `affected_stops` (JSON list). Rows added by the backfill have `source = "backfill"` or `"backfill-hc-gap"`.
+
+## Logging and cost
+
+Logging is kept to the minimum needed:
+
+- `host.json` sets the default level to `Warning`. It keeps `Host.Results` (one request record per run with success or failure and duration) and `Information` from the two functions' own code.
+- The function code logs at `INFO` only when a delay starts or ends. Failures are logged as warnings or errors.
+- Azure SDK (`azure`) and `urllib3` loggers are set to `WARNING`, so storage HTTP requests are not logged.
+- Performance counters, dependency tracking and custom metrics are off.
+
+If one line fails, the other lines are still processed. The run is then marked as failed.
+
+## Backfilling delay history
+
+`backfill_delays.py` is a one-off local script. It rebuilds delay periods from `TFLState` using the same rules as the live monitor:
+
+- fills in missing end times
+- fixes durations that were rounded down
+- adds periods that were never recorded, including `Suspended` and `Part Closure`
+- adds `Unknown delay (not recorded)` rows to `HCDelays` for polls lost to the old `H&CDelays` table-name bug
+
+It never changes `TFLState`. Every write is an idempotent upsert or merge, so it is safe to re-run.
+
+```bash
+export STORAGE_CONNECTION_STRING="..."            # do not commit
+.venv/bin/python backfill_delays.py --met-table MetLineDelays          # dry run: counts + CSV preview
+.venv/bin/python backfill_delays.py --met-table MetLineDelays --apply  # backs up each table, then writes
+```
+
+The preview and backups are written to `backfill_backups/<timestamp>/`, which is git- and deploy-ignored. Run it when the monitor is outside its collection window.
 
 ## Requirements
 
@@ -42,6 +91,7 @@ Python package dependencies are listed in `requirements.txt`:
 - `azure-functions`
 - `azure-data-tables`
 - `requests`
+- `tzdata` (London time zone data for the collection window)
 
 ## Configuration (App Settings)
 
@@ -49,8 +99,9 @@ Set these in Azure Function App settings (and in `local.settings.json` for local
 
 - `STORAGE_CONNECTION_STRING` (required)
 - `TABLE_NAME` (optional; used by Metropolitan monitor, default `MetropolitanLineDelays`)
-- `TIMELINESS_BLOB_CONNECTION_STRING` (recommended for timeliness artifacts; if omitted, timeliness falls back to `STORAGE_CONNECTION_STRING`, then `AzureWebJobsStorage`)
-- `TIMELINESS_BLOB_CONTAINER` (optional; defaults to `$web`)
+
+Used only by local scripts (`generate_visualisations.py`):
+
 - `DASHBOARD_BLOB_CONNECTION_STRING` (optional; if omitted, dashboard publishing falls back to `STORAGE_CONNECTION_STRING`)
 - `DASHBOARD_BLOB_CONTAINER` (optional; defaults to `$web`)
 - `PUBLISH_TO_BLOB` (optional; set to `true` to upload the public dashboard assets)
@@ -79,6 +130,8 @@ When you update this script and want to push changes to Azure from VS Code:
 3. Select function app: **`tfl-metropolitan-monitor`**
 4. Confirm deployment when prompted
 5. (Optional) Run: **Azure Functions: Sync Triggers** after deployment
+
+Or from a terminal: `func azure functionapp publish tfl-metropolitan-monitor`. `.funcignore` keeps tests, local scripts, timeliness code and data out of the deployment package.
 
 ## Publishing this repo to GitHub
 
@@ -123,7 +176,7 @@ A sample `timeliness_report.html` generated from synthetic timetable/prediction 
 
 ### Isolation from `tfl-metropolitan-monitor`
 
-Timeliness logic is intentionally **not** wired into `/home/runner/work/TFLStatus/TFLStatus/function_app.py` and does not add timer/HTTP triggers to the existing status-monitor Function App.
+Timeliness logic is **not** registered in `function_app.py` and is excluded from the deployment by `.funcignore`, so it no longer runs in the status-monitor Function App. `timeliness_function_app.py` is kept in the repo for future use. It reads `TIMELINESS_BLOB_CONNECTION_STRING` (falling back to `STORAGE_CONNECTION_STRING`, then `AzureWebJobsStorage`) and `TIMELINESS_BLOB_CONTAINER` (default `$web`).
 
 To keep deployments isolated, run timeliness as a separate process:
 
@@ -134,6 +187,7 @@ To keep deployments isolated, run timeliness as a separate process:
 
 ```bash
 python -m unittest tests.test_train_timeliness -v
+python -m unittest discover -s tests   # full suite
 ```
 
 ### Publishing the line status dashboard to Azure Storage static website hosting
