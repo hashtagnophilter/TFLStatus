@@ -9,10 +9,12 @@ class TestFunctionAppIsolation(unittest.TestCase):
     def test_timeliness_functions_not_in_main_function_app(self):
         source = FUNCTION_APP_PATH.read_text(encoding="utf-8")
 
-        self.assertIn("def TFLMonitor(", source)
+        self.assertIn("def TfLStatusMonitor(", source)
+        self.assertIn("def TfLStatusMonitorLate(", source)
         self.assertNotIn("def TrainTimelinessMonitor(", source)
         self.assertNotIn("def TrainTimelinessAdmin(", source)
-        self.assertNotIn("train_timeliness", source)
+        self.assertNotIn("timeliness", source)
+        self.assertNotIn("register_blueprint", source)
 
 
 if __name__ == "__main__":

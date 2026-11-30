@@ -6,3 +6,22 @@ __queuestorage__
 local.settings.json
 test
 .venv
+# Not needed at runtime: only function_app.py, host.json and requirements.txt are deployed.
+__pycache__/
+.DS_Store
+.github
+.skills
+tests/
+timeliness_data/
+web/
+backfill_backups/
+*.html
+*.zip
+*.csv
+*.md
+latest_dashboard_data.json
+timeliness_function_app.py
+train_timeliness.py
+generate_visualisations.py
+export_tfl_data.py
+backfill_delays.py
