@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Three ways to explore a four-line London Underground status archive, powered by Azure Functions and Table Storage."><title>Four Lines · Three ways into the archive</title><link rel="stylesheet" href="./assets/style.css"></head>
+<body class="gallery" data-page="index">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="wrap" id="site-header"></header>
+<main class="wrap" id="main">
+<div id="build-state" class="build-state" role="status">Loading the static snapshot…</div>
+<section class="hero"><p class="eyebrow">London Underground / Four-line study</p><h1>Same network.<br>Three perspectives.</h1><p class="lede">A weekly read, an analytical instrument, and a place to follow your curiosity. Explore recorded service status across four Tube lines—not train punctuality.</p><div class="hero-meta"><span class="chip">Metropolitan</span><span class="chip">Bakerloo</span><span class="chip">Circle</span><span class="chip">Hammersmith &amp; City</span></div></section>
+<section class="concepts" aria-label="Choose a dashboard">
+<article class="concept"><div class="concept-preview preview-weekly" aria-hidden="true"><span>THE WEEKLY / SERVICE REVIEW</span><div class="preview-rule"></div><strong>The week,<br>in perspective.</strong><div class="preview-rule"></div><span>CONTEXT FIRST. DETAILS WITHIN.</span></div><span class="concept-number">01 / Read</span><h2>The weekly</h2><p>An editorial briefing. Start with the evidence-led headline, compare the previous week, then unfold each line’s story.</p><a href="./weekly.html">Open the weekly report →</a></article>
+<article class="concept"><div class="concept-preview preview-pulse" aria-hidden="true"><strong>NETWORK<br>PULSE_</strong><div class="preview-cells"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><span class="concept-number">02 / Compare</span><h2>Network pulse</h2><p>A dark analytical workspace. Find hour-of-week patterns, compare commute windows and examine simultaneous disruption.</p><a href="./pulse.html">Open network pulse →</a></article>
+<article class="concept"><div class="concept-preview preview-explorer" aria-hidden="true"><strong>Make your own enquiry.</strong><div class="preview-columns"><div class="preview-calendar"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="preview-list">Choose a service day<br>Read recorded periods<br>Follow the evidence</div></div></div><span class="concept-number">03 / Investigate</span><h2>Archive explorer</h2><p>A spacious research desk. Browse service days, inspect recorded periods and explore stated reasons and selected-window durations.</p><a href="./explorer.html">Open the explorer →</a></article>
+</section>
+<div id="app"><div class="loading"><strong>Reading the archive manifest…</strong><p>One local snapshot. No live network calls.</p></div></div>
+<section class="gallery-note"><div><p class="eyebrow">Built to be inspectable</p><h2>From collection to curiosity.</h2><p>A personal data-exploration project and an open portfolio of Azure-backed, AI-assisted development. The interfaces share the same static snapshot and calculation model, but answer different questions.</p></div><div><h3>Why three views?</h3><p>The weekly prioritises communication; pulse prioritises patterns; explorer prioritises retrieval. Trends use common-scale position, the matrix uses labelled colour, and timelines retain exact recorded timestamps. Tables carry the detail that visual summaries cannot.</p><a href="https://github.com/hashtagnophilter/TFLStatus">Inspect the project on GitHub ↗</a></div></section>
+<div class="architecture" aria-label="Data architecture"><span>TfL status API</span><span class="arrow" aria-hidden="true">→</span><span>Azure Functions</span><span class="arrow" aria-hidden="true">→</span><span>Table Storage</span><span class="arrow" aria-hidden="true">→</span><span>Static weekly report</span></div>
+<section id="methodology" aria-label="Methodology"></section>
+</main><footer class="wrap" id="site-footer"></footer>
+<noscript><p class="wrap">JavaScript is required to load the local snapshot. Navigation and project links remain available; no example data is shown.</p></noscript>
+<script type="module" src="./assets/gallery.mjs"></script>
+</body></html>

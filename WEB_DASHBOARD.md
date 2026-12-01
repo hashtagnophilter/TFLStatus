@@ -1,5 +1,111 @@
 TFL Status — Web dashboard deployment
 
+## Local prototypes
+
+The original published dashboard below is retained unchanged. The new
+`dashboard/` package prepares local, static previews without deploying anything:
+
+| Page | Purpose |
+|---|---|
+| `index.html` | Compare the three concepts |
+| `weekly.html` | An editorial weekly report and line details |
+| `pulse.html` | Trends, London-time heatmaps and simultaneous disruption |
+| `explorer.html` | A clickable calendar and disruption-period details |
+
+### Build and preview
+
+Use the existing Python environment and dependencies. For the initial historical
+import, supply `STORAGE_CONNECTION_STRING` privately in the environment, then run:
+
+```bash
+.venv/bin/python -m dashboard.build --download
+.venv/bin/python -m http.server 8765 --bind 127.0.0.1 --directory .dashboard-output
+```
+
+Open http://127.0.0.1:8765/ in a browser. Do not open the HTML directly using
+`file://`: the pages fetch a sibling `snapshot.json`.
+
+The import reads `TFLState` and the four delay tables; it never modifies them.
+Production Metropolitan data uses `MetLineDelays` (the builder's default,
+overridable with `--met-table`). Raw inputs stay in the ignored
+`.dashboard-cache/` directory. Only the prepared static site and compact summary
+are copied into `.dashboard-output/`. Serve that output directory, **not the
+repository or private cache**. Both directories are excluded from Function App
+deployments.
+
+After importing, regenerate from the cache without credentials or network reads:
+
+```bash
+.venv/bin/python -m dashboard.build
+```
+
+`--as-of 2026-11-30T15:00:00Z` makes a report reproducible. It does not include
+the current partial week. A stale input cache stops the build rather than
+mislabeling old data as current. An explicit historical reimport can use another
+directory **inside** `.dashboard-cache/`, for example
+`--download --cache-dir .dashboard-cache/reimport`; this is not the planned
+incremental weekly updater.
+
+Run the focused Python checks with:
+
+```bash
+.venv/bin/python -m unittest tests.test_dashboard_metrics tests.test_dashboard_build
+node --test tests/test_dashboard_model.mjs
+```
+
+### What the numbers mean
+
+- Every historical date is evaluated against the same weekday
+  **05:00-01:00 Europe/London** window, accounting for GMT and BST. After-midnight
+  observations belong to the preceding service day.
+- Each full service day has 600 expected two-minute slots per line. The latest
+  observation wins if a slot is duplicated. Missing slots are not good service;
+  line histories have different start dates.
+- **Good Service share** is the number of Good Service observations divided by
+  observed non-closed observations. This measures line status, not individual
+  trains arriving on time. Tracked disruptions, other statuses, Service Closed,
+  and missing observations are distinguished.
+- Estimated disrupted **line-minutes** are two times the disrupted sample count.
+  Adding four lines' minutes does not produce elapsed network-wide minutes.
+- A **disruption period** is a recorded stretch at one severity, not necessarily
+  a separate incident. Periods are clipped to service-day boundaries. Unknown
+  Hammersmith & City backfill periods and estimated boundaries stay labelled.
+- Reported reasons are TfL text. Keyword grouping is a convenience, not a proven
+  root-cause analysis. Simultaneous disruption does not prove one line caused
+  another line's disruption.
+
+`snapshot.json` contains versioned metadata, line definitions, daily counts,
+hourly counts, disruption-period fragments, pairwise overlap counts and quality
+notes. The hourly array order is
+`[hour, expected, observed, good, disrupted, closed, other]`.
+Daily `knownUnknownMinutes` flags historical unknown intervals; it is not added
+to the observed disruption numerator. Keep raw source files and credentials out
+of public assets.
+
+### Publishing later, without a new server
+
+The proposed deployment reuses `tflmetropolitandata` in resource group
+`tfl-monitor`, not the Function App's `tflmetropolitanmonitor` resource group.
+The website's existing HTTPS address is sufficient; no paid CDN, custom domain,
+application server, hosted database or dashboard subscription is required.
+
+After choosing a prototype and explicitly approving publication, a dedicated
+GitHub Actions workflow can refresh once weekly, with a manual rerun option.
+It should use Azure OIDC access, private completed-week aggregates, bounded
+incremental reads and validation before updating the entry page. No browser
+should ever query Table Storage or trigger the monitor. The retired timeliness
+workflow must stay disabled.
+
+Azure Storage has no separate static-website hosting charge, but storage,
+transactions and applicable outbound transfer are chargeable. Standard
+GitHub-hosted runner compute is free for this public repository. The working
+budget is **under GBP 1/month extra at modest portfolio traffic**, not a price
+guarantee, a hard cap, or the total collector budget. Check actual workload and
+current rates before rollout. Weekly automation is **not enabled** by building
+the prototypes.
+
+## Legacy published dashboard
+
 Summary
 
 This branch (web-dashboard) adds public hosting for the line-status dashboard using Azure Storage static website hosting. Changes include:

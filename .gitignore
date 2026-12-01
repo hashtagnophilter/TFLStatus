@@ -136,3 +136,12 @@ __azurite_db*__.json
 
 # Local delay-table backups written by backfill_delays.py
 backfill_backups/
+
+# Private dashboard imports, generated previews and browser-test artifacts
+.dashboard-cache/
+.dashboard-output/
+.dashboard-browser/
+
+# Statistical analysis: raw exports and generated outputs stay private
+.analysis-data/
+analysis/output/

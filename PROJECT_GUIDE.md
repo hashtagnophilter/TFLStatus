@@ -10,6 +10,26 @@ Storage is like a folder of files: this project uses it for the public website
 and its prepared dashboard data. Diagnostic logs are separate again: they
 describe how the program ran and can also cost money.
 
+## New dashboard previews
+
+There are now three local dashboard concepts to compare: a weekly report,
+**Tube Pulse** for patterns and heatmaps, and a disruption explorer. They use the
+same prepared data, not separate or invented figures. The comparison page is
+described in [WEB_DASHBOARD.md](WEB_DASHBOARD.md#local-prototypes).
+
+Think of each as a report saved as a web page. Clicking a chart explores that
+saved report; it does not wake up Azure Functions or ask the database for more
+data. The report stops at the last completed Friday service, including trains'
+service-status observations until Saturday 01:00 London time. It is not a live
+travel-information service or a measurement of individual trains' punctuality.
+
+Missing checks and estimated historical repairs are labelled. In particular,
+missing Hammersmith & City records do not become "Good Service". The prototypes
+are for local review first: they do not replace the existing public website or
+turn on a weekly update job. Once a design is chosen, the plan is to refresh a
+small report once a week and reuse the Azure file hosting already in place,
+rather than pay for a new server.
+
 ## Before: how it worked
 
 There were four separate line-monitoring functions, one per line. Each timer

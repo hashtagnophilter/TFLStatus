@@ -25,3 +25,9 @@ train_timeliness.py
 generate_visualisations.py
 export_tfl_data.py
 backfill_delays.py
+dashboard/
+.dashboard-cache/
+.dashboard-output/
+.dashboard-browser/
+analysis/
+.analysis-data/

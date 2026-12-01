@@ -3,6 +3,19 @@
 This project is an Azure Functions app that checks Transport for London (TfL) Underground line status and records disruption periods in Azure Table Storage.  
 It is designed to detect when service changes from **Good Service** to a delay state, track how long the disruption lasts, and store that history for later reporting.
 
+## Dashboard prototypes (local previews)
+
+The new dashboard work is separate from the live collector. Three static previews
+explore the same completed-week snapshot: a weekly report, **Tube Pulse**, and a
+disruption explorer. See [WEB_DASHBOARD.md](WEB_DASHBOARD.md#local-prototypes)
+for the read-only import and local preview commands.
+
+These are not live-status pages. The opening period is the latest completed
+Monday-Friday service week, including Friday's service until Saturday 01:00 London
+time. Historical gaps and estimated repairs are labelled rather than treated as
+good service. Publishing and the proposed weekly automation remain separate,
+explicit rollout steps.
+
 ## What this project does
 
 - Monitors these lines with one shared routine (`run_status_check`):
