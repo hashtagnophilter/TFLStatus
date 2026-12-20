@@ -1,0 +1,984 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An independent visual summary of recorded TfL line status reliability.">
+  <title>Tube Reliability Atlas</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f4f1e9;
+      --surface: #fffdf8;
+      --ink: #152b33;
+      --muted: #53666c;
+      --rule: #c8cec7;
+      --blue: #1d4f7a;
+      --metropolitan: #9b0056;
+      --bakerloo: #b36305;
+      --circle: #ffd300;
+      --hammersmith-city: #f3a9bb;
+      --focus: #bb3e12;
+      --positive: #17695e;
+      --warning: #7b4612;
+      --max: 1180px;
+      --sans: "Avenir Next", "Helvetica Neue", "Segoe UI", sans-serif;
+      --serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.6 var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    button {
+      min-height: 44px;
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      padding: .55rem .85rem;
+      background: var(--surface);
+      color: var(--ink);
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--ink); }
+    button[aria-pressed="true"] {
+      border-color: var(--ink);
+      background: var(--ink);
+      color: #fff;
+    }
+    :focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 3px;
+    }
+    a { color: inherit; text-underline-offset: 3px; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 {
+      max-width: 960px;
+      margin-bottom: 1rem;
+      font-size: clamp(3rem, 8vw, 6.8rem);
+      font-weight: 780;
+      line-height: .95;
+      letter-spacing: -.065em;
+    }
+    h2 {
+      margin-bottom: .8rem;
+      font-size: clamp(1.8rem, 4vw, 3.3rem);
+      line-height: 1.08;
+      letter-spacing: -.045em;
+    }
+    h3 { margin-bottom: .5rem; font-size: 1.1rem; line-height: 1.35; }
+    .wrap {
+      width: min(var(--max), calc(100% - 3rem));
+      margin-inline: auto;
+    }
+    .skip-link {
+      position: absolute;
+      z-index: 10;
+      left: 1rem;
+      top: -100px;
+      padding: .65rem 1rem;
+      background: var(--ink);
+      color: #fff;
+    }
+    .skip-link:focus { top: 1rem; }
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    .masthead {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding-top: 1.25rem;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--rule);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: .75rem;
+      font-size: .78rem;
+      font-weight: 800;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .roundel {
+      position: relative;
+      display: inline-grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      border: 6px solid var(--metropolitan);
+      border-radius: 50%;
+    }
+    .roundel::after {
+      content: "";
+      position: absolute;
+      width: 52px;
+      height: 8px;
+      background: var(--metropolitan);
+    }
+    .masthead-note {
+      margin: 0;
+      color: var(--muted);
+      font-size: .74rem;
+      text-align: right;
+    }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.7fr) minmax(250px, .7fr);
+      gap: 3rem;
+      align-items: end;
+      padding-top: 4.5rem;
+      padding-bottom: 3rem;
+    }
+    .eyebrow {
+      margin-bottom: 1rem;
+      color: var(--metropolitan);
+      font-size: .74rem;
+      font-weight: 800;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+    .lede {
+      max-width: 760px;
+      margin-bottom: 0;
+      color: var(--muted);
+      font-size: clamp(1.05rem, 2.1vw, 1.35rem);
+    }
+    .hero-fact {
+      border-top: 5px solid var(--ink);
+      padding-top: 1rem;
+    }
+    .hero-fact strong {
+      display: block;
+      margin-bottom: .25rem;
+      font-family: var(--serif);
+      font-size: 3rem;
+      font-weight: 400;
+      line-height: 1;
+    }
+    .hero-fact span { color: var(--muted); font-size: .85rem; }
+    .line-rail {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      height: 10px;
+    }
+    .line-rail i:nth-child(1) { background: var(--metropolitan); }
+    .line-rail i:nth-child(2) { background: var(--bakerloo); }
+    .line-rail i:nth-child(3) { background: var(--circle); }
+    .line-rail i:nth-child(4) { background: var(--hammersmith-city); }
+    .measure-note {
+      padding: 1rem 0;
+      border-bottom: 1px solid var(--rule);
+      color: var(--muted);
+      font-size: .82rem;
+    }
+    .stories {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.5rem;
+      padding: 2.5rem 0 3rem;
+    }
+    .story {
+      display: flex;
+      min-height: 250px;
+      flex-direction: column;
+      padding: 1.3rem;
+      border: 1px solid var(--rule);
+      background: var(--surface);
+    }
+    .story-number {
+      color: var(--muted);
+      font-family: var(--serif);
+      font-style: italic;
+    }
+    .story h2 {
+      margin: 1.3rem 0 1rem;
+      font-size: 1.65rem;
+    }
+    .story p:last-child { margin-top: auto; margin-bottom: 0; color: var(--muted); }
+    .section {
+      padding: 3.5rem 0;
+      border-top: 1px solid var(--rule);
+    }
+    .section-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(250px, 420px);
+      gap: 2rem;
+      margin-bottom: 2rem;
+    }
+    .section-head p { margin-bottom: 0; color: var(--muted); }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      justify-content: space-between;
+      gap: 1rem 2rem;
+      margin-bottom: 1.5rem;
+    }
+    .control-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .4rem;
+    }
+    .control-label {
+      width: 100%;
+      margin: 0 0 .2rem;
+      color: var(--muted);
+      font-size: .72rem;
+      font-weight: 750;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .control-group button { font-size: .82rem; }
+    .chart-shell {
+      padding: 1.5rem;
+      border: 1px solid var(--rule);
+      background: var(--surface);
+    }
+    .axis {
+      display: grid;
+      grid-template-columns: 160px minmax(300px, 1fr) 150px;
+      gap: 1rem;
+      align-items: end;
+      margin-bottom: .8rem;
+      color: var(--muted);
+      font-size: .7rem;
+    }
+    .axis-scale {
+      display: flex;
+      justify-content: space-between;
+      padding-inline: 1px;
+      border-bottom: 1px solid var(--rule);
+    }
+    .chart-row {
+      display: grid;
+      grid-template-columns: 160px minmax(300px, 1fr) 150px;
+      gap: 1rem;
+      align-items: center;
+      min-height: 86px;
+      border-top: 1px solid var(--rule);
+    }
+    .line-name {
+      display: flex;
+      align-items: center;
+      gap: .65rem;
+      font-weight: 750;
+    }
+    .line-badge {
+      display: inline-grid;
+      place-items: center;
+      flex: 0 0 30px;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--line-color);
+      color: #fff;
+      font-size: .7rem;
+      font-weight: 800;
+    }
+    .line-badge.circle {
+      border-radius: 3px;
+      color: var(--ink);
+    }
+    .estimate-track {
+      position: relative;
+      height: 36px;
+      background:
+        repeating-linear-gradient(
+          to right,
+          transparent 0,
+          transparent calc(25% - 1px),
+          #dfe4df calc(25% - 1px),
+          #dfe4df 25%
+        );
+    }
+    .estimate-range {
+      position: absolute;
+      top: 16px;
+      left: calc(var(--low) * 1%);
+      width: calc((var(--high) - var(--low)) * 1%);
+      height: 4px;
+      background: color-mix(in srgb, var(--line-color) 55%, white);
+    }
+    .estimate-range::before,
+    .estimate-range::after {
+      content: "";
+      position: absolute;
+      top: -5px;
+      width: 2px;
+      height: 14px;
+      background: var(--line-color);
+    }
+    .estimate-range::before { left: 0; }
+    .estimate-range::after { right: 0; }
+    .estimate-point {
+      position: absolute;
+      top: 9px;
+      left: calc(var(--estimate) * 1%);
+      width: 18px;
+      height: 18px;
+      transform: translateX(-50%);
+      border: 3px solid var(--surface);
+      border-radius: 50%;
+      background: var(--line-color);
+      box-shadow: 0 0 0 2px var(--line-color);
+    }
+    .estimate-value {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .estimate-value strong {
+      display: block;
+      font-family: var(--serif);
+      font-size: 1.55rem;
+      font-weight: 400;
+      line-height: 1.1;
+    }
+    .estimate-value span { color: var(--muted); font-size: .68rem; }
+    .annotation {
+      margin: 1.2rem 0 0;
+      padding-left: 1rem;
+      border-left: 3px solid var(--blue);
+      color: var(--muted);
+      font-size: .86rem;
+    }
+    .time-groups { display: grid; gap: 1.2rem; }
+    .time-group {
+      display: grid;
+      grid-template-columns: 160px minmax(260px, 1fr);
+      gap: 1rem;
+      align-items: center;
+      padding-top: 1.1rem;
+      border-top: 1px solid var(--rule);
+    }
+    .time-bars { display: grid; gap: .55rem; }
+    .time-row {
+      display: grid;
+      grid-template-columns: 98px minmax(100px, 1fr) 52px;
+      gap: .75rem;
+      align-items: center;
+      font-size: .76rem;
+    }
+    .bar-track {
+      height: 10px;
+      background: #e5e9e4;
+    }
+    .bar-track i {
+      display: block;
+      width: calc(var(--estimate) * 1%);
+      height: 100%;
+      background: var(--line-color);
+    }
+    .time-value {
+      text-align: right;
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+    }
+    .quality-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+    }
+    .quality-card {
+      padding: 1.5rem;
+      border: 1px solid var(--rule);
+      background: var(--surface);
+    }
+    .quality-card.warning {
+      border-top: 6px solid var(--hammersmith-city);
+    }
+    .quality-card strong.big {
+      display: block;
+      margin: .2rem 0 .8rem;
+      font-family: var(--serif);
+      font-size: 2.6rem;
+      font-weight: 400;
+      line-height: 1;
+    }
+    .quality-card p { color: var(--muted); font-size: .88rem; }
+    .method-list {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1rem 2.5rem;
+      margin: 2rem 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    .method-list li {
+      padding-top: 1rem;
+      border-top: 2px solid var(--ink);
+    }
+    .method-list strong { display: block; margin-bottom: .45rem; }
+    .method-list p { margin: 0; color: var(--muted); font-size: .85rem; }
+    .data-table { margin: 1.2rem 0 0; }
+    .table-scroll { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: .76rem;
+      font-variant-numeric: tabular-nums;
+    }
+    caption {
+      padding: .5rem 0;
+      color: var(--muted);
+      font-size: .72rem;
+      text-align: left;
+    }
+    th, td {
+      padding: .7rem;
+      border-bottom: 1px solid var(--rule);
+      text-align: left;
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 750; }
+    details > summary {
+      min-height: 44px;
+      padding: .5rem 0;
+      cursor: pointer;
+      font-size: .86rem;
+      font-weight: 700;
+    }
+    .source-note {
+      margin-top: 2rem;
+      padding: 1rem 1.2rem;
+      border: 1px dashed var(--rule);
+      color: var(--muted);
+      font-size: .78rem;
+    }
+    footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 2rem;
+      padding-top: 2rem;
+      padding-bottom: 3rem;
+      border-top: 1px solid var(--rule);
+      color: var(--muted);
+      font-size: .76rem;
+    }
+    footer p { max-width: 660px; margin-bottom: 0; }
+    .error-panel {
+      margin: 2rem auto;
+      padding: 2rem;
+      border: 2px solid var(--warning);
+      background: var(--surface);
+    }
+    @media (max-width: 820px) {
+      .hero, .section-head, .quality-grid { grid-template-columns: 1fr; }
+      .hero { gap: 2rem; padding-top: 3rem; }
+      .hero-fact { max-width: 360px; }
+      .stories { grid-template-columns: 1fr; }
+      .story { min-height: 0; }
+      .axis { display: none; }
+      .chart-row, .time-group {
+        grid-template-columns: 1fr;
+        gap: .5rem;
+        padding: 1rem 0;
+      }
+      .estimate-value { text-align: left; }
+      .estimate-value strong, .estimate-value span { display: inline; margin-right: .5rem; }
+      .time-group .line-name { margin-bottom: .25rem; }
+      .method-list { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 520px) {
+      .wrap { width: min(var(--max), calc(100% - 2rem)); }
+      .masthead { flex-direction: column; align-items: flex-start; }
+      .masthead-note { max-width: none; text-align: left; }
+      .controls { align-items: stretch; }
+      .control-group { width: 100%; }
+      .control-group button { flex: 1; padding-inline: .5rem; font-size: .74rem; }
+      .chart-shell { padding: 1rem; }
+      .time-row { grid-template-columns: 78px minmax(80px, 1fr) 48px; gap: .5rem; }
+      footer { flex-direction: column; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+    @media print {
+      :root { --paper: #fff; }
+      body { font-size: 11pt; }
+      .controls, .skip-link { display: none; }
+      .wrap { width: 100%; }
+      .section, .chart-shell, .quality-card { break-inside: avoid; }
+      .stories { grid-template-columns: repeat(3, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to the findings</a>
+  <header class="wrap masthead">
+    <div class="brand"><span class="roundel" aria-hidden="true"></span> Tube Reliability Atlas</div>
+    <p class="masthead-note">Independent historical analysis<br>Not an official TfL service</p>
+  </header>
+
+  <main id="main">
+    <section class="wrap hero" aria-labelledby="page-title">
+      <div>
+        <p class="eyebrow">London Underground / Four-line study</p>
+        <h1 id="page-title">Reliability, without the guesswork</h1>
+        <p class="lede">A visual reading of recorded TfL line status across shared weekdays: how often disruption was reported, when it appeared, and where the evidence has limits.</p>
+      </div>
+      <aside class="hero-fact">
+        <strong>209</strong>
+        <span>shared weekdays, 10 February to 27 November 2026</span>
+      </aside>
+    </section>
+
+    <div class="line-rail" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="wrap measure-note">
+      <strong>What this measures:</strong> TfL-reported line status during collection, not train punctuality, passenger delay, weekend service, or passenger numbers. A line is disrupted when TfL reports a problem anywhere on it.
+    </div>
+
+    <section class="wrap stories" aria-label="Main findings">
+      <article class="story">
+        <span class="story-number">01 / Lines</span>
+        <h2>Something, somewhere on the line</h2>
+        <p>Metropolitan's core-disruption share was <strong>26%</strong>, compared with <strong>14%</strong> on Circle across the same weekdays</p>
+        <p>The +12-point difference was consistent in both data halves, but compares whole-line labels, not equivalent passenger journeys</p>
+      </article>
+      <article class="story">
+        <span class="story-number">02 / Timing</span>
+        <h2>Bakerloo was more affected in the evening peak</h2>
+        <p>Its evening-peak share was <strong>25%</strong>, compared with <strong>16%</strong> off-peak</p>
+        <p>This is an observed association. It does not establish that rush hour caused the disruption</p>
+      </article>
+      <article class="story">
+        <span class="story-number">03 / Evidence</span>
+        <h2>Hammersmith &amp; City is a warning, not a ranking</h2>
+        <p>Only <strong>86%</strong> of expected slots were usable, and missingness was associated with Circle disruption on shared track</p>
+        <p>Its recorded disruption share is not suitable for a fair line comparison</p>
+      </article>
+    </section>
+
+    <section class="section" id="line-comparison" aria-labelledby="line-title">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">01 / Line reliability</p>
+            <h2 id="line-title">How often was disruption reported</h2>
+          </div>
+          <p>The default is the share of eligible two-minute slots with core disruption. Ranges show uncertainty from resampling whole service days (D) or whole weeks (W).</p>
+        </div>
+
+        <div class="controls" aria-label="Line comparison controls">
+          <div class="control-group" id="severity-controls">
+            <p class="control-label">Disruption tier</p>
+            <button type="button" data-tier="any" aria-pressed="true">Any disruption</button>
+            <button type="button" data-tier="severe" aria-pressed="false">Severe or worse</button>
+            <button type="button" data-tier="no_service" aria-pressed="false">Partial no service</button>
+          </div>
+          <div class="control-group" id="range-controls">
+            <p class="control-label">95% resampling range</p>
+            <button type="button" data-range="day" aria-pressed="true">Day range (D)</button>
+            <button type="button" data-range="week" aria-pressed="false">Week range (W)</button>
+          </div>
+          <div class="control-group" id="view-controls">
+            <p class="control-label">Display</p>
+            <button type="button" data-view="chart" aria-pressed="true">Chart</button>
+            <button type="button" data-view="table" aria-pressed="false">Table</button>
+          </div>
+        </div>
+
+        <div class="chart-shell">
+          <div id="line-chart" role="img" aria-labelledby="line-chart-title line-chart-description">
+            <h3 id="line-chart-title" class="visually-hidden">Line disruption comparison chart</h3>
+            <p id="line-chart-description" class="visually-hidden"></p>
+            <div class="axis" aria-hidden="true">
+              <span>Line</span><span class="axis-scale"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></span><span style="text-align:right">Estimate / range</span>
+            </div>
+            <div id="line-chart-rows"></div>
+          </div>
+          <div id="line-table" class="table-scroll data-table" hidden></div>
+          <p class="annotation">The tiers overlap: a no-service slot is also severe-or-worse and is part of any disruption. Planned-closure-only and strike-only time is removed from both the core numerator and denominator.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="time-of-day" aria-labelledby="time-title">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">02 / Time of day</p>
+            <h2 id="time-title">When did whole-line disruption occur</h2>
+          </div>
+          <p>Morning peak is 06:30-09:30 and evening peak is 16:00-19:00, London time. Off-peak is everything else in the weekday collection window and is longer than either peak.</p>
+        </div>
+
+        <div class="chart-shell">
+          <div id="time-chart" role="img" aria-labelledby="time-chart-title time-chart-description">
+            <h3 id="time-chart-title" class="visually-hidden">Disruption by line and time band</h3>
+            <p id="time-chart-description" class="visually-hidden"></p>
+            <div id="time-groups" class="time-groups"></div>
+          </div>
+          <div id="time-table" class="table-scroll data-table" hidden></div>
+          <p class="annotation" id="time-annotation"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="evidence" aria-labelledby="evidence-title">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">03 / Evidence limits</p>
+            <h2 id="evidence-title">The number is only as useful as its context</h2>
+          </div>
+          <p>Good visual communication makes uncertainty visible. These notes are part of the result, not fine print.</p>
+        </div>
+        <div class="quality-grid">
+          <article class="quality-card warning">
+            <p class="eyebrow">Coverage exception</p>
+            <h3>Hammersmith &amp; City</h3>
+            <strong class="big">86%</strong>
+            <p>107,741 of 125,400 expected slots were usable. Missing slots were strongly associated with Circle disruption on shared track, so the recorded 3.1% disruption share is not a reliable ranking</p>
+          </article>
+          <article class="quality-card">
+            <p class="eyebrow">Primary measure</p>
+            <h3>Core disruption</h3>
+            <strong class="big">2-minute slots</strong>
+            <p>Tracked disruptive statuses use the worse of the stored status and parsed reason text. Strike-only and planned-closure-only time is excluded from both numerator and denominator. Missing slots stay unknown.</p>
+          </article>
+        </div>
+
+        <ul class="method-list">
+          <li><strong>Not train punctuality</strong><p>The analysis measures TfL-reported line status. It does not measure extra passenger travel time, late trains, passenger numbers, or a particular service.</p></li>
+          <li><strong>Line-wide, not journey-wide</strong><p>A single reported problem anywhere on a longer, branching line can affect the line label. It should not be read as every passenger experiencing disruption.</p></li>
+          <li><strong>D and W are uncertainty ranges</strong><p>They resample service days and weeks to show variation in the observed period. They cannot repair systematic missingness or predict future performance.</p></li>
+          <li><strong>Association, not cause</strong><p>Time-of-day findings are observed patterns. The analysis does not establish that peak hours cause disruption or that simultaneous reports share one incident.</p></li>
+        </ul>
+
+        <p class="source-note"><strong>Source:</strong> <code>analysis/reliability-findings-20261127.md</code>, generated from the full historical export rather than the existing weekly dashboard snapshot. Report snapshot SHA-256: <code id="report-hash"></code>. The displayed payload is curated from that reviewed report.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <p>Independent portfolio analysis. Line colours are used for identification; this prototype is not affiliated with, endorsed by, or operated by TfL.</p>
+    <p>Collection window: weekdays 05:00-01:00 London time. Shared comparison dates: 10 February-27 November 2026.</p>
+  </footer>
+
+  <script id="reliability-data" type="application/json">
+  {
+    "meta": {
+      "schemaVersion": 1,
+      "sourceReport": "analysis/reliability-findings-20261127.md",
+      "reportSha256": "e55f797ce9dcb8586ecd02b9fd8ddb7cc774e0ae315b40682c60c5f4a92dd171",
+      "sharedFrom": "2026-02-10",
+      "sharedTo": "2026-11-27",
+      "sharedWeekdays": 209,
+      "metWeekdays": 224
+    },
+    "lines": [
+      {"id": "metropolitan", "label": "Metropolitan", "short": "M", "color": "#9b0056"},
+      {"id": "bakerloo", "label": "Bakerloo", "short": "B", "color": "#b36305"},
+      {"id": "circle", "label": "Circle", "short": "C", "color": "#ffd300"}
+    ],
+    "tiers": [
+      {"id": "any", "label": "Any disruption"},
+      {"id": "severe", "label": "Severe delays or worse"},
+      {"id": "no_service", "label": "No service on part of line"}
+    ],
+    "severityShares": [
+      {"line": "metropolitan", "tier": "any", "numerator": 30941, "denominator": 119764, "estimate": 25.8, "dayLow": 22.8, "dayHigh": 29.1, "weekLow": 21.4, "weekHigh": 30.6},
+      {"line": "bakerloo", "tier": "any", "numerator": 21521, "denominator": 120601, "estimate": 17.8, "dayLow": 15.1, "dayHigh": 20.9, "weekLow": 14.4, "weekHigh": 22.0},
+      {"line": "circle", "tier": "any", "numerator": 16957, "denominator": 121319, "estimate": 14.0, "dayLow": 11.6, "dayHigh": 16.3, "weekLow": 10.8, "weekHigh": 17.5},
+      {"line": "metropolitan", "tier": "severe", "numerator": 12698, "denominator": 119764, "estimate": 10.6, "dayLow": 8.4, "dayHigh": 13.0, "weekLow": 8.0, "weekHigh": 13.8},
+      {"line": "bakerloo", "tier": "severe", "numerator": 10329, "denominator": 120601, "estimate": 8.6, "dayLow": 6.5, "dayHigh": 11.1, "weekLow": 6.0, "weekHigh": 11.7},
+      {"line": "circle", "tier": "severe", "numerator": 7159, "denominator": 121319, "estimate": 5.9, "dayLow": 4.5, "dayHigh": 7.5, "weekLow": 4.4, "weekHigh": 7.6},
+      {"line": "metropolitan", "tier": "no_service", "numerator": 4690, "denominator": 119764, "estimate": 3.9, "dayLow": 2.5, "dayHigh": 5.7, "weekLow": 2.1, "weekHigh": 6.5},
+      {"line": "bakerloo", "tier": "no_service", "numerator": 3328, "denominator": 120601, "estimate": 2.8, "dayLow": 1.9, "dayHigh": 3.8, "weekLow": 1.8, "weekHigh": 3.8},
+      {"line": "circle", "tier": "no_service", "numerator": 3005, "denominator": 121319, "estimate": 2.5, "dayLow": 1.5, "dayHigh": 3.6, "weekLow": 1.5, "weekHigh": 3.7}
+    ],
+    "timeBands": [
+      {"line": "metropolitan", "tier": "any", "band": "morning", "numerator": 5162, "denominator": 18068, "estimate": 28.6, "dayLow": 23.9, "dayHigh": 33.4, "weekLow": 23.2, "weekHigh": 33.9},
+      {"line": "metropolitan", "tier": "any", "band": "evening", "numerator": 4048, "denominator": 18005, "estimate": 22.5, "dayLow": 17.9, "dayHigh": 27.4, "weekLow": 16.8, "weekHigh": 28.4},
+      {"line": "metropolitan", "tier": "any", "band": "off_peak", "numerator": 21731, "denominator": 83691, "estimate": 26.0, "dayLow": 22.5, "dayHigh": 29.3, "weekLow": 21.0, "weekHigh": 31.0},
+      {"line": "bakerloo", "tier": "any", "band": "morning", "numerator": 3560, "denominator": 18171, "estimate": 19.6, "dayLow": 15.3, "dayHigh": 24.2, "weekLow": 14.2, "weekHigh": 25.4},
+      {"line": "bakerloo", "tier": "any", "band": "evening", "numerator": 4538, "denominator": 18131, "estimate": 25.0, "dayLow": 20.5, "dayHigh": 30.1, "weekLow": 19.5, "weekHigh": 30.9},
+      {"line": "bakerloo", "tier": "any", "band": "off_peak", "numerator": 13423, "denominator": 84299, "estimate": 15.9, "dayLow": 12.9, "dayHigh": 19.1, "weekLow": 12.4, "weekHigh": 20.1},
+      {"line": "circle", "tier": "any", "band": "morning", "numerator": 2586, "denominator": 18331, "estimate": 14.1, "dayLow": 10.5, "dayHigh": 18.1, "weekLow": 9.1, "weekHigh": 19.6},
+      {"line": "circle", "tier": "any", "band": "evening", "numerator": 3306, "denominator": 18239, "estimate": 18.1, "dayLow": 13.8, "dayHigh": 22.6, "weekLow": 13.6, "weekHigh": 23.3},
+      {"line": "circle", "tier": "any", "band": "off_peak", "numerator": 11065, "denominator": 84749, "estimate": 13.1, "dayLow": 10.7, "dayHigh": 15.5, "weekLow": 9.8, "weekHigh": 16.4},
+      {"line": "metropolitan", "tier": "severe", "band": "morning", "numerator": 1946, "denominator": 18068, "estimate": 10.8, "dayLow": 7.8, "dayHigh": 14.4, "weekLow": 7.6, "weekHigh": 14.1},
+      {"line": "metropolitan", "tier": "severe", "band": "evening", "numerator": 1865, "denominator": 18005, "estimate": 10.4, "dayLow": 7.1, "dayHigh": 13.9, "weekLow": 6.6, "weekHigh": 14.2},
+      {"line": "metropolitan", "tier": "severe", "band": "off_peak", "numerator": 8887, "denominator": 83691, "estimate": 10.6, "dayLow": 8.3, "dayHigh": 13.1, "weekLow": 7.7, "weekHigh": 13.7},
+      {"line": "bakerloo", "tier": "severe", "band": "morning", "numerator": 1364, "denominator": 18171, "estimate": 7.5, "dayLow": 4.6, "dayHigh": 10.7, "weekLow": 3.9, "weekHigh": 11.7},
+      {"line": "bakerloo", "tier": "severe", "band": "evening", "numerator": 1591, "denominator": 18131, "estimate": 8.8, "dayLow": 5.7, "dayHigh": 12.0, "weekLow": 5.6, "weekHigh": 12.4},
+      {"line": "bakerloo", "tier": "severe", "band": "off_peak", "numerator": 7374, "denominator": 84299, "estimate": 8.7, "dayLow": 6.4, "dayHigh": 11.1, "weekLow": 6.1, "weekHigh": 11.9},
+      {"line": "circle", "tier": "severe", "band": "morning", "numerator": 912, "denominator": 18331, "estimate": 5.0, "dayLow": 2.8, "dayHigh": 7.3, "weekLow": 2.8, "weekHigh": 7.5},
+      {"line": "circle", "tier": "severe", "band": "evening", "numerator": 1450, "denominator": 18239, "estimate": 7.9, "dayLow": 5.3, "dayHigh": 10.9, "weekLow": 5.1, "weekHigh": 10.9},
+      {"line": "circle", "tier": "severe", "band": "off_peak", "numerator": 4797, "denominator": 84749, "estimate": 5.7, "dayLow": 4.2, "dayHigh": 7.2, "weekLow": 4.0, "weekHigh": 7.3},
+      {"line": "metropolitan", "tier": "no_service", "band": "morning", "numerator": 764, "denominator": 18068, "estimate": 4.2, "dayLow": 2.4, "dayHigh": 6.4, "weekLow": 2.1, "weekHigh": 7.3},
+      {"line": "metropolitan", "tier": "no_service", "band": "evening", "numerator": 687, "denominator": 18005, "estimate": 3.8, "dayLow": 1.7, "dayHigh": 6.0, "weekLow": 1.5, "weekHigh": 6.4},
+      {"line": "metropolitan", "tier": "no_service", "band": "off_peak", "numerator": 3239, "denominator": 83691, "estimate": 3.9, "dayLow": 2.4, "dayHigh": 5.7, "weekLow": 2.1, "weekHigh": 6.4},
+      {"line": "bakerloo", "tier": "no_service", "band": "morning", "numerator": 521, "denominator": 18171, "estimate": 2.9, "dayLow": 1.1, "dayHigh": 4.9, "weekLow": 1.1, "weekHigh": 5.1},
+      {"line": "bakerloo", "tier": "no_service", "band": "evening", "numerator": 477, "denominator": 18131, "estimate": 2.6, "dayLow": 1.1, "dayHigh": 4.3, "weekLow": 0.8, "weekHigh": 4.4},
+      {"line": "bakerloo", "tier": "no_service", "band": "off_peak", "numerator": 2330, "denominator": 84299, "estimate": 2.8, "dayLow": 1.7, "dayHigh": 3.6, "weekLow": 1.6, "weekHigh": 3.7},
+      {"line": "circle", "tier": "no_service", "band": "morning", "numerator": 379, "denominator": 18331, "estimate": 2.1, "dayLow": 0.7, "dayHigh": 3.8, "weekLow": 0.7, "weekHigh": 3.8},
+      {"line": "circle", "tier": "no_service", "band": "evening", "numerator": 414, "denominator": 18239, "estimate": 2.3, "dayLow": 0.9, "dayHigh": 4.0, "weekLow": 0.8, "weekHigh": 4.0},
+      {"line": "circle", "tier": "no_service", "band": "off_peak", "numerator": 2212, "denominator": 84749, "estimate": 2.6, "dayLow": 1.6, "dayHigh": 3.8, "weekLow": 1.7, "weekHigh": 3.7}
+    ],
+    "comparisons": {
+      "metropolitanCircleAny": {"estimate": 11.9, "dayLow": 8.4, "dayHigh": 15.5, "weekLow": 7.6, "weekHigh": 16.3, "verdict": "replicated"},
+      "bakerlooEveningOffPeakAny": {"estimate": 9.1, "dayLow": 5.4, "dayHigh": 12.9, "weekLow": 5.3, "weekHigh": 13.1, "verdict": "replicated"}
+    },
+    "quality": {
+      "hammersmithCity": {"usable": 107741, "expected": 125400, "usableShare": 85.9, "recordedDisrupted": 3331, "recordedShare": 3.1, "rankingEligible": false}
+    }
+  }
+  </script>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const bandLabels = {
+        morning: "Morning peak",
+        evening: "Evening peak",
+        off_peak: "Off-peak"
+      };
+      const bandOrder = ["morning", "evening", "off_peak"];
+      const dataElement = document.getElementById("reliability-data");
+      let data;
+      try {
+        data = JSON.parse(dataElement.textContent);
+        validateData(data);
+      } catch (error) {
+        showError(error);
+        return;
+      }
+
+      const state = { tier: "any", range: "day", view: "chart" };
+      const number = new Intl.NumberFormat("en-GB");
+
+      document.getElementById("report-hash").textContent = data.meta.reportSha256;
+      bindControls();
+      render();
+
+      function formatValue(value) {
+        return Math.abs(value) < 10 ? value.toFixed(1) : String(Math.round(value));
+      }
+
+      function formatPercent(value) {
+        return `${formatValue(value)}%`;
+      }
+
+      function validateData(value) {
+        const lineIds = value.lines.map(line => line.id);
+        const tierIds = value.tiers.map(tier => tier.id);
+        if (value.meta.schemaVersion !== 1) throw new Error("Unsupported data schema.");
+        if (new Set(lineIds).size !== lineIds.length) throw new Error("Duplicate line IDs.");
+        if (new Set(tierIds).size !== tierIds.length) throw new Error("Duplicate tier IDs.");
+
+        const metricRows = value.severityShares.concat(value.timeBands);
+        for (const row of metricRows) {
+          if (!lineIds.includes(row.line)) throw new Error(`Unknown line: ${row.line}`);
+          if (!tierIds.includes(row.tier)) throw new Error(`Unknown tier: ${row.tier}`);
+          if (!(row.numerator >= 0 && row.denominator > 0 && row.numerator <= row.denominator)) {
+            throw new Error(`Invalid counts for ${row.line}/${row.tier}.`);
+          }
+          if (!(row.dayLow <= row.estimate && row.estimate <= row.dayHigh)) {
+            throw new Error(`Invalid day range for ${row.line}/${row.tier}.`);
+          }
+          if (!(row.weekLow <= row.estimate && row.estimate <= row.weekHigh)) {
+            throw new Error(`Invalid week range for ${row.line}/${row.tier}.`);
+          }
+          if ([row.dayLow, row.dayHigh, row.weekLow, row.weekHigh, row.estimate].some(item => item < 0 || item > 100)) {
+            throw new Error(`Out-of-bounds percentage for ${row.line}/${row.tier}.`);
+          }
+          const measured = row.numerator / row.denominator * 100;
+          if (Math.abs(measured - row.estimate) > 0.11) {
+            throw new Error(`Share does not match counts for ${row.line}/${row.tier}.`);
+          }
+        }
+
+        for (const line of lineIds) {
+          for (const tier of tierIds) {
+            const shares = value.severityShares.filter(row => row.line === line && row.tier === tier);
+            if (shares.length !== 1) throw new Error(`Expected one line share for ${line}/${tier}.`);
+            for (const band of bandOrder) {
+              const bands = value.timeBands.filter(row => row.line === line && row.tier === tier && row.band === band);
+              if (bands.length !== 1) throw new Error(`Expected one time band for ${line}/${tier}/${band}.`);
+            }
+          }
+        }
+        if (value.quality.hammersmithCity.rankingEligible !== false) {
+          throw new Error("Hammersmith & City must not be ranking eligible.");
+        }
+      }
+
+      function bindControls() {
+        document.querySelectorAll("[data-tier]").forEach(button => {
+          button.addEventListener("click", () => setState("tier", button.dataset.tier));
+        });
+        document.querySelectorAll("[data-range]").forEach(button => {
+          button.addEventListener("click", () => setState("range", button.dataset.range));
+        });
+        document.querySelectorAll("[data-view]").forEach(button => {
+          button.addEventListener("click", () => setState("view", button.dataset.view));
+        });
+      }
+
+      function setState(key, value) {
+        state[key] = value;
+        document.querySelectorAll(`[data-${key}]`).forEach(button => {
+          button.setAttribute("aria-pressed", String(button.dataset[key] === value));
+        });
+        render();
+      }
+
+      function render() {
+        renderLineChart();
+        renderTimeChart();
+      }
+
+      function selectedRange(row) {
+        return {
+          low: state.range === "day" ? row.dayLow : row.weekLow,
+          high: state.range === "day" ? row.dayHigh : row.weekHigh
+        };
+      }
+
+      function renderLineChart() {
+        const tier = data.tiers.find(item => item.id === state.tier);
+        const rows = data.lines.map(line => ({
+          line,
+          metric: data.severityShares.find(item => item.line === line.id && item.tier === state.tier)
+        }));
+        const rangeName = state.range === "day" ? "day" : "week";
+        document.getElementById("line-chart-title").textContent = `${tier.label} by line`;
+        document.getElementById("line-chart-description").textContent =
+          rows.map(({line, metric}) => {
+            const range = selectedRange(metric);
+            return `${line.label}: ${formatValue(metric.estimate)} percent, ${formatValue(range.low)} to ${formatValue(range.high)} percent ${rangeName} range`;
+          }).join(" ");
+
+        document.getElementById("line-chart-rows").innerHTML = rows.map(({line, metric}) => {
+          const range = selectedRange(metric);
+          return `
+            <div class="chart-row" style="--line-color:${line.color}">
+              <div class="line-name"><span class="line-badge ${line.id}" aria-hidden="true">${line.short}</span>${line.label}</div>
+              <div class="estimate-track" aria-hidden="true">
+                <i class="estimate-range" style="--low:${range.low};--high:${range.high}"></i>
+                <i class="estimate-point" style="--estimate:${metric.estimate}"></i>
+              </div>
+              <div class="estimate-value">
+                <strong>${formatPercent(metric.estimate)}</strong>
+                <span>${formatPercent(range.low)}-${formatPercent(range.high)} ${rangeName[0].toUpperCase()}</span><br>
+                <span>${number.format(metric.numerator)} / ${number.format(metric.denominator)}</span>
+              </div>
+            </div>`;
+        }).join("");
+
+        document.getElementById("line-table").innerHTML = `
+          <table>
+            <caption>${tier.label}: pooled share of eligible slots</caption>
+            <thead><tr><th>Line</th><th>Disrupted / eligible</th><th>Estimate</th><th>Day range (D)</th><th>Week range (W)</th></tr></thead>
+            <tbody>${rows.map(({line, metric}) => `
+              <tr>
+                <th scope="row">${line.label}</th>
+                <td>${number.format(metric.numerator)} / ${number.format(metric.denominator)}</td>
+                <td>${formatPercent(metric.estimate)}</td>
+                <td>${formatPercent(metric.dayLow)}-${formatPercent(metric.dayHigh)}</td>
+                <td>${formatPercent(metric.weekLow)}-${formatPercent(metric.weekHigh)}</td>
+              </tr>`).join("")}</tbody>
+          </table>`;
+
+        const chartVisible = state.view === "chart";
+        document.getElementById("line-chart").hidden = !chartVisible;
+        document.getElementById("line-table").hidden = chartVisible;
+      }
+
+      function renderTimeChart() {
+        const tier = data.tiers.find(item => item.id === state.tier);
+        const groups = data.lines.map(line => ({
+          line,
+          metrics: bandOrder.map(band => data.timeBands.find(
+            item => item.line === line.id && item.tier === state.tier && item.band === band
+          ))
+        }));
+
+        document.getElementById("time-chart-title").textContent = `${tier.label} by time band`;
+        document.getElementById("time-chart-description").textContent =
+          groups.map(({line, metrics}) => `${line.label}: ${metrics.map(
+            row => `${bandLabels[row.band]} ${formatValue(row.estimate)} percent`
+          ).join(", ")}`).join(" ");
+
+        document.getElementById("time-groups").innerHTML = groups.map(({line, metrics}) => `
+          <div class="time-group" style="--line-color:${line.color}">
+            <div class="line-name"><span class="line-badge ${line.id}" aria-hidden="true">${line.short}</span>${line.label}</div>
+            <div class="time-bars">
+              ${metrics.map(metric => {
+                const range = selectedRange(metric);
+                return `
+                  <div class="time-row" title="${number.format(metric.numerator)} of ${number.format(metric.denominator)} eligible slots; ${formatPercent(range.low)}-${formatPercent(range.high)} selected range">
+                    <span>${bandLabels[metric.band]}</span>
+                    <span class="bar-track" aria-hidden="true"><i style="--estimate:${metric.estimate}"></i></span>
+                    <span class="time-value">${formatPercent(metric.estimate)}</span>
+                  </div>`;
+              }).join("")}
+            </div>
+          </div>`).join("");
+
+        document.getElementById("time-table").innerHTML = `
+          <table>
+            <caption>${tier.label}: time bands using the selected ${state.range} range</caption>
+            <thead><tr><th>Line</th><th>Band</th><th>Disrupted / eligible</th><th>Estimate</th><th>Selected range</th></tr></thead>
+            <tbody>${groups.flatMap(({line, metrics}) => metrics.map(metric => {
+              const range = selectedRange(metric);
+              return `
+                <tr>
+                  <th scope="row">${line.label}</th>
+                  <td>${bandLabels[metric.band]}</td>
+                  <td>${number.format(metric.numerator)} / ${number.format(metric.denominator)}</td>
+                  <td>${formatPercent(metric.estimate)}</td>
+                  <td>${formatPercent(range.low)}-${formatPercent(range.high)}</td>
+                </tr>`;
+            })).join("")}</tbody>
+          </table>`;
+
+        const chartVisible = state.view === "chart";
+        document.getElementById("time-chart").hidden = !chartVisible;
+        document.getElementById("time-table").hidden = chartVisible;
+        const difference = data.comparisons.bakerlooEveningOffPeakAny;
+        const annotation = document.getElementById("time-annotation");
+        if (state.tier === "any") {
+          const low = state.range === "day" ? difference.dayLow : difference.weekLow;
+          const high = state.range === "day" ? difference.dayHigh : difference.weekHigh;
+          annotation.textContent = `Bakerloo evening peak was ${formatValue(difference.estimate)} percentage points above off-peak (${formatValue(low)} to ${formatValue(high)} points in the selected ${state.range} range). The difference held in both data halves, but is an association rather than evidence of cause`;
+        } else {
+          annotation.textContent = `Values show descriptive ${tier.label.toLowerCase()} shares by whole-line time band. No additional confirmed time-of-day finding is claimed for this severity.`;
+        }
+      }
+
+      function showError(error) {
+        const main = document.querySelector("main");
+        main.innerHTML = `<section class="wrap error-panel" role="alert"><h1>Dashboard data could not be loaded</h1><p>The embedded report payload failed validation. ${escapeHtml(error.message)}</p></section>`;
+      }
+
+      function escapeHtml(value) {
+        return String(value).replace(/[&<>"']/g, character => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#039;"
+        })[character]);
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -171,6 +171,14 @@ def render(findings, result, export_dir):
         "percentage points, not percent increases. The two-halves check is internal to this same dataset, "
         "not independent confirmation.",
         "",
+        "For a time-band share, the numerator is eligible two-minute checks with disruption in that "
+        "band; the denominator is all eligible checks in that band. If a disruption crosses from "
+        "off-peak into peak, each check stays in the band when it occurred; its start time does not "
+        "move checks between bands. To estimate uncertainty, the analysis resamples whole days or "
+        "weeks and recalculates the shares and their difference, keeping checks from the same period "
+        "together rather than treating each as independent. The range is the middle 95% of those "
+        "recalculated differences.",
+        "",
         "## Main stories",
         "",
         "**Something, somewhere on the line:** On the shared weekdays, the Metropolitan line's "
@@ -255,11 +263,18 @@ def render(findings, result, export_dir):
     lines += _table(["Tier", "Pooled", "Average day", "Median day"],
                     [[TIER_NAMES[r.tier], _rank_names(r.pooled), _rank_names(r.average_day), _rank_names(r.median_day)]
                      for r in ranking["rankings"].itertuples()])
+    met_any_days = _one(distribution, line="metropolitan", tier="any")
+    met_top_share = (met_any_days["worst_days_disrupted_slots"]
+                     / met_any_days["qualifying_disrupted_slots"])
     lines += [
         "",
-        "The worst-days concentration below uses the top tenth of qualifying days, rounded up to a "
-        "whole day. Its numerator is disruption slots on those days; its denominator is disruption "
-        "slots on all qualifying days.",
+        "This is a simple top-decile concentration measure, not a formal index. For each line it "
+        "selects about one tenth of the qualifying days, rounded up, with the most any-disruption "
+        "two-minute checks (not the highest daily percentages). The final column shows the share "
+        "of all recorded core-disruption checks that fell on those selected days; it is a share of "
+        "disrupted time, not a share of incidents. For example, on Metropolitan, "
+        f"{int(met_any_days['worst_days']):,} of {int(met_any_days['days']):,} qualifying days "
+        f"account for {_pct(met_top_share)} of its disrupted checks.",
         "",
     ]
     lines += _table(

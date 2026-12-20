@@ -10,6 +10,12 @@ explore the same completed-week snapshot: a weekly report, **Tube Pulse**, and a
 disruption explorer. See [WEB_DASHBOARD.md](WEB_DASHBOARD.md#local-prototypes)
 for the read-only import and local preview commands.
 
+`reliability_dashboard.html` is a separate, self-contained prototype for the
+historical reliability report. Open it directly in a browser; it has no network
+or package dependency. Its curated payload is traceable to
+`analysis/reliability-findings-20261127.md` and includes line/tier comparisons, time
+bands, uncertainty ranges, and the Hammersmith & City data-quality exception.
+
 These are not live-status pages. The opening period is the latest completed
 Monday-Friday service week, including Friday's service until Saturday 01:00 London
 time. Historical gaps and estimated repairs are labelled rather than treated as

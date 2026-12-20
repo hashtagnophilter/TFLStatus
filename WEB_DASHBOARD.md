@@ -5,6 +5,27 @@ TFL Status — Web dashboard deployment
 The original published dashboard below is retained unchanged. The new
 `dashboard/` package prepares local, static previews without deploying anything:
 
+The separate `tfl_status_dashboard.html` is a historical standalone view of
+the reviewed reliability analysis. Its data currently ends on the last complete
+service day, 27 November 2026; it is not live. It uses three comparable lines
+and shows Hammersmith & City as a data-quality exception. Its charts still
+require the externally hosted Chart.js libraries. The corresponding historical
+report is `analysis/reliability-findings-20261127.md`; the main findings report
+has since been updated.
+
+After generating a fresh analysis with `.venv/bin/python -m analysis.run_analysis`,
+refresh its embedded aggregates without downloading or publishing anything:
+
+```bash
+.venv/bin/python -m analysis.build_legacy_dashboard
+```
+
+The refresh requires the ignored `analysis/output/analysis/` files, checks the
+report hash and reconciles the displayed aggregates with the analysis. It does
+not export the raw polls. Running `generate_visualisations.py` separately
+overwrites `tfl_status_dashboard.html` with the legacy calculations, so run the
+reviewed-analysis refresh again afterwards.
+
 | Page | Purpose |
 |---|---|
 | `index.html` | Compare the three concepts |

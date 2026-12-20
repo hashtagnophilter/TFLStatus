@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Disruption duration | TfL story preview</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, -apple-system, sans-serif; color: #172330; background: #f3f5f4; }
+    body { margin: 0; }
+    main { max-width: 1200px; margin: auto; padding: 32px 24px 48px; }
+    .eyebrow { color: #576c72; font-size: .75rem; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+    h1 { font-size: clamp(1.7rem, 3.5vw, 2.7rem); letter-spacing: -.035em; margin: .45rem 0; }
+    .intro, .note { max-width: 78ch; line-height: 1.55; color: #42505a; }
+    .card { background: white; border: 1px solid #dfe6e4; border-radius: 12px; padding: 20px; margin-top: 24px; }
+    h2 { margin: 0 0 8px; font-size: 1.25rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
+    .controls label { cursor: pointer; display: inline-flex; gap: 8px; align-items: center; font-weight: 600; }
+    input { accent-color: #1c3e48; }
+    .swatch { width: 10px; height: 10px; border: 1px solid #534d46; display: inline-block; }
+    .met { background: #9b0056; border-radius: 50%; }
+    .bak { background: #a45b20; }
+    .cir { background: #f4c51c; transform: rotate(45deg); }
+    .composition-key { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 16px; }
+    .composition-key span { display: inline-flex; gap: 8px; align-items: center; }
+    .composition-key i { display: inline-block; width: 14px; height: 14px; border-radius: 2px; }
+    table { border-collapse: collapse; width: 100%; margin-top: 12px; font-size: .9rem; }
+    th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid #e6ecea; }
+    th:first-child, td:first-child { text-align: left; }
+    th { color: #42505a; }
+    #count { margin-left: auto; color: #56636b; font-size: .9rem; }
+    svg { display: block; width: 100%; height: auto; margin: 15px 0 0; overflow: visible; }
+    .grid { stroke: #e6ecea; stroke-width: 1; }
+    .axis { stroke: #a6b5b1; stroke-width: 1; }
+    .tick { fill: #637078; font-size: 13px; }
+    .axis-title { fill: #283942; font-size: 14px; font-weight: 650; }
+    .point { opacity: .7; stroke: #fff; stroke-width: .8; }
+    .point:hover { opacity: 1; stroke: #111; stroke-width: 1.5; }
+    .note { font-size: .9rem; margin-bottom: 0; }
+    .key { font-weight: 650; }
+    @media (max-width: 600px) {
+      main { padding: 22px 14px 32px; }
+      .card { padding: 14px; }
+      #count { width: 100%; margin-left: 0; }
+      .chart-wrap { overflow-x: auto; }
+      svg { min-width: 760px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">Working chart &middot; line status</div>
+  <h1>How long did disruption last?</h1>
+  <p class="intro">Explore recorded disruption episodes and their severity. The filters
+    below apply to all charts.</p>
+  <div class="card">
+    <div class="controls" aria-label="Filters for all charts">
+      <label><input type="checkbox" name="line" value="metropolitan" checked><span class="swatch met"></span> Metropolitan</label>
+      <label><input type="checkbox" name="line" value="bakerloo" checked><span class="swatch bak"></span> Bakerloo</label>
+      <label><input type="checkbox" name="line" value="circle" checked><span class="swatch cir"></span> Circle</label>
+      <label><input type="checkbox" id="exclude-strikes"> Exclude strike-labelled episodes</label>
+      <span id="count" aria-live="polite"></span>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Disruption episodes over time</h2>
+    <p class="note">Each point is a line episode. Further right means more recorded disruption
+      minutes; higher means a later service date. Hover over a point for details.</p>
+    <div class="chart-wrap">
+      <svg id="chart" viewBox="0 0 1120 700" role="img"
+        aria-label="Scatter plot of recorded disruption minutes against service date, coloured and shaped by line."></svg>
+    </div>
+    <p class="note"><span class="key">Reading the chart:</span> Points can overlap, so not every episode
+      is separately visible. The same real-world incident can appear on multiple lines.</p>
+  </div>
+  <div class="card">
+    <h2>Disruption duration distribution</h2>
+    <p class="note">The same episodes grouped by recorded disruption minutes, using the
+      dashboard's duration bands. Hover over a bar for its line and count.</p>
+    <div class="chart-wrap">
+      <svg id="distribution" viewBox="0 0 1120 480" role="img"
+        aria-label="Grouped bar chart of the number of disruption episodes by duration band and line."></svg>
+    </div>
+    <p class="note">Each episode appears in one band: 40 minutes, for example, is
+      counted in 40–50m rather than 30–40m. The bands have different widths, and
+      the final 120m+ band has no upper limit, so its count covers a much wider range.</p>
+  </div>
+  <div class="card">
+    <h2>Disruption composition by line</h2>
+    <p class="note">Each bar represents 100% of that line's recorded eligible
+      disruption time. It shows the mix of severity, not how much of the line's
+      overall service time was disrupted.</p>
+    <div class="composition-key" aria-label="Severity key">
+      <span><i style="background:#326994"></i> Minor / other</span>
+      <span><i style="background:#c57516"></i> Severe delays</span>
+      <span><i style="background:#a63131"></i> No service on at least part</span>
+    </div>
+    <div class="chart-wrap">
+      <svg id="composition" viewBox="0 0 1120 310" role="img"
+        aria-label="100 percent stacked bars showing severity composition of disrupted time for each selected line."></svg>
+    </div>
+    <div class="chart-wrap">
+      <table>
+        <caption>Share of each line's disrupted time by severity</caption>
+        <thead><tr><th scope="col">Line</th><th scope="col">Minor / other</th>
+          <th scope="col">Severe delays</th><th scope="col">No service on at least part</th>
+          <th scope="col">Disrupted minutes</th></tr></thead>
+        <tbody id="composition-table"></tbody>
+      </table>
+    </div>
+    <p class="note">The categories do not overlap: no-service time is shown separately
+      from severe delays. Severity uses the worse of the stored line status and the
+      parsed reason text. Percentages are rounded to add up to 100.0%.</p>
+  </div>
+  <p class="note"><span class="key">What counts:</span> Recorded eligible disruption minutes within
+    each line episode, including cautiously filled checks. Strike-only and planned-closure-only
+    time is excluded. Episodes may be cut by collection boundaries or missing data; the plotted
+    duration is not necessarily the complete incident, elapsed time or passenger delay. Only
+    episodes with some eligible disruption are shown. The first recorded date is not always
+    the actual start.</p>
+  <p class="note"><span class="key">Strike filter:</span> Hides entire episodes with a direct
+    strike-action label in any recorded reason, even if they also contain recovery or other
+    disruption. Episodes labelled only as recovery from an earlier strike remain visible.
+    Labels are inferred from TfL's text and may not capture every strike-related episode.</p>
+  <p class="note" id="period"></p>
+</main>
+<script>
+"use strict";
+const data = __EPISODE_DATA__;
+const lines = {
+  metropolitan: { name: "Metropolitan", colour: "#9b0056", shape: "circle" },
+  bakerloo: { name: "Bakerloo", colour: "#a45b20", shape: "square" },
+  circle: { name: "Circle", colour: "#f4c51c", shape: "diamond" }
+};
+const svg = document.querySelector("#chart");
+const distribution = document.querySelector("#distribution");
+const composition = document.querySelector("#composition");
+const ns = "http://www.w3.org/2000/svg";
+const box = { left: 80, right: 1090, top: 24, bottom: 630 };
+const day = 86400000;
+const timestamp = value => Date.parse(value + "T00:00:00Z");
+const first = timestamp(data.first);
+const last = timestamp(data.last);
+const xMax = Math.max(120, Math.ceil(Math.max(...data.episodes.map(d => d.minutes)) / 120) * 120);
+const x = value => box.left + value / xMax * (box.right - box.left);
+const y = value => box.bottom - (timestamp(value) - first) / Math.max(day, last - first) * (box.bottom - box.top);
+const node = (tag, attrs, text) => {
+  const el = document.createElementNS(ns, tag);
+  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+  if (text !== undefined) el.textContent = text;
+  return el;
+};
+const durationBins = [
+  { min: 0, max: 10, label: "0–10m" }, { min: 10, max: 20, label: "10–20m" },
+  { min: 20, max: 30, label: "20–30m" }, { min: 30, max: 40, label: "30–40m" },
+  { min: 40, max: 50, label: "40–50m" }, { min: 50, max: 60, label: "50–60m" },
+  { min: 60, max: 90, label: "60–90m" }, { min: 90, max: 120, label: "90–120m" },
+  { min: 120, max: Infinity, label: "120m+" }
+];
+const durationBin = minutes => durationBins.findIndex(bin => minutes >= bin.min && minutes < bin.max);
+const filterEpisodes = (episodes, shown, excludeStrikes) =>
+  episodes.filter(d => shown.has(d.line) && !(excludeStrikes && d.direct_strike));
+const compositionTiers = [
+  { key: "minor_other", label: "Minor / other", colour: "#326994" },
+  { key: "severe", label: "Severe delays", colour: "#c57516" },
+  { key: "no_service", label: "No service on at least part", colour: "#a63131" }
+];
+const compositionTotals = (episodes, shown) => {
+  const totals = Object.fromEntries([...shown].map(line => [line, [0, 0, 0]]));
+  for (const episode of episodes) {
+    if (!shown.has(episode.line)) continue;
+    compositionTiers.forEach((tier, i) => { totals[episode.line][i] += episode.composition[tier.key]; });
+  }
+  return totals;
+};
+const compositionPercentages = values => {
+  const total = values.reduce((a, b) => a + b, 0);
+  if (!total) return null;
+  const exact = values.map(value => 1000 * value / total);
+  const rounded = exact.map(Math.floor);
+  const order = exact.map((value, i) => ({ i, remainder: value - rounded[i] }))
+    .sort((a, b) => b.remainder - a.remainder || a.i - b.i);
+  for (let i = 0, remaining = 1000 - rounded.reduce((a, b) => a + b, 0); i < remaining; i++) {
+    rounded[order[i].i]++;
+  }
+  return rounded.map(value => value / 10);
+};
+const drawComposition = (visible, shown) => {
+  composition.replaceChildren();
+  const body = document.querySelector("#composition-table");
+  body.replaceChildren();
+  const selected = Object.keys(lines).filter(line => shown.has(line));
+  const totals = compositionTotals(visible, shown);
+  const left = 185, right = 1080, top = 26, barHeight = 42, rowHeight = 68;
+  for (let tick = 0; tick <= 100; tick += 20) {
+    const px = left + (right - left) * tick / 100;
+    composition.append(node("line", { x1: px, y1: top - 8, x2: px, y2: 235, class: "grid" }));
+    composition.append(node("text", { x: px, y: 256, "text-anchor": "middle", class: "tick" }, `${tick}%`));
+  }
+  selected.forEach((line, rowIndex) => {
+    const values = totals[line];
+    const total = values.reduce((a, b) => a + b, 0);
+    const percentages = compositionPercentages(values);
+    const py = top + rowIndex * rowHeight;
+    composition.append(node("text", { x: left - 12, y: py + 26, "text-anchor": "end", class: "tick" }, lines[line].name));
+    const row = document.createElement("tr");
+    const rowHeading = document.createElement("th");
+    rowHeading.scope = "row";
+    rowHeading.textContent = lines[line].name;
+    row.append(rowHeading);
+    let offset = 0;
+    compositionTiers.forEach((tier, index) => {
+      const cell = document.createElement("td");
+      cell.textContent = percentages ? `${percentages[index].toFixed(1)}%` : "n/a";
+      row.append(cell);
+      if (!total || !values[index]) return;
+      const width = (right - left) * values[index] / total;
+      const bar = node("rect", { x: left + offset, y: py, width, height: barHeight,
+        fill: tier.colour, class: "composition-segment", "data-line": line,
+        "data-tier": tier.key, "data-minutes": values[index], "data-percent": percentages[index].toFixed(1) });
+      bar.append(node("title", {}, `${lines[line].name}: ${tier.label}, ${percentages[index].toFixed(1)}% ` +
+        `(${values[index].toLocaleString()} of ${total.toLocaleString()} disrupted minutes)`));
+      composition.append(bar);
+      if (width >= 60) composition.append(node("text", {
+        x: left + offset + width / 2, y: py + 26, "text-anchor": "middle",
+        fill: "#fff", "font-size": 14, "font-weight": 700, "pointer-events": "none"
+      }, `${percentages[index].toFixed(1)}%`));
+      offset += width;
+    });
+    const totalCell = document.createElement("td");
+    totalCell.textContent = total.toLocaleString();
+    row.append(totalCell);
+    body.append(row);
+    if (!total) composition.append(node("text", { x: left + 10, y: py + 26, class: "tick" },
+      "No disrupted minutes in this selection"));
+  });
+  if (!selected.length) composition.append(node("text", { x: left, y: 75, class: "tick" }, "No lines selected"));
+  composition.append(node("text", { x: (left + right) / 2, y: 294, "text-anchor": "middle", class: "axis-title" },
+    "Share of recorded eligible disruption time"));
+};
+const drawDistribution = (visible, shown) => {
+  distribution.replaceChildren();
+  const selected = Object.keys(lines).filter(line => shown.has(line));
+  const counts = Object.fromEntries(selected.map(line => [line, Array(durationBins.length).fill(0)]));
+  for (const episode of visible) counts[episode.line][durationBin(episode.minutes)]++;
+  const maximum = Math.max(0, ...selected.flatMap(line => counts[line]));
+  const step = Math.max(1, Math.ceil(maximum / 5 / 10) * 10);
+  const ceiling = Math.max(step, Math.ceil(maximum / step) * step);
+  const b = { left: 80, right: 1090, top: 24, bottom: 390 };
+  const height = b.bottom - b.top;
+  for (let tick = 0; tick <= ceiling; tick += step) {
+    const py = b.bottom - tick / ceiling * height;
+    distribution.append(node("line", { x1: b.left, y1: py, x2: b.right, y2: py, class: "grid" }));
+    distribution.append(node("text", { x: b.left - 10, y: py + 4, "text-anchor": "end", class: "tick" }, String(tick)));
+  }
+  const groupWidth = (b.right - b.left) / durationBins.length;
+  const barWidth = Math.min(24, (groupWidth - 20) / Math.max(1, selected.length));
+  durationBins.forEach((bin, index) => {
+    const centre = b.left + (index + .5) * groupWidth;
+    distribution.append(node("text", { x: centre, y: b.bottom + 22, "text-anchor": "middle", class: "tick" }, bin.label));
+    selected.forEach((line, lineIndex) => {
+      const count = counts[line][index];
+      const barHeight = count / ceiling * height;
+      const bar = node("rect", {
+        x: centre - selected.length * barWidth / 2 + lineIndex * barWidth,
+        y: b.bottom - barHeight, width: barWidth - 2, height: barHeight,
+        fill: lines[line].colour, class: "bar",
+        "data-line": line, "data-bin": index, "data-count": count
+      });
+      bar.append(node("title", {}, `${lines[line].name}: ${count} episodes (${bin.label})`));
+      distribution.append(bar);
+    });
+  });
+  distribution.append(node("line", { x1: b.left, y1: b.bottom, x2: b.right, y2: b.bottom, class: "axis" }));
+  distribution.append(node("line", { x1: b.left, y1: b.top, x2: b.left, y2: b.bottom, class: "axis" }));
+  distribution.append(node("text", { x: (b.left + b.right) / 2, y: 460, "text-anchor": "middle", class: "axis-title" },
+    "Recorded eligible disruption minutes per episode"));
+  distribution.append(node("text", { x: 18, y: (b.top + b.bottom) / 2, "text-anchor": "middle",
+    transform: `rotate(-90 18 ${(b.top + b.bottom) / 2})`, class: "axis-title" }, "Episodes"));
+};
+const draw = () => {
+  svg.replaceChildren();
+  const shown = new Set([...document.querySelectorAll('input[name="line"]:checked')].map(e => e.value));
+  const excludeStrikes = document.querySelector("#exclude-strikes").checked;
+  const visible = filterEpisodes(data.episodes, shown, excludeStrikes);
+  document.querySelector("#count").textContent = `${visible.length.toLocaleString()} episodes shown`;
+  drawDistribution(visible, shown);
+  drawComposition(visible, shown);
+  const tickStep = xMax > 1200 ? 240 : 120;
+  for (let t = 0; t <= xMax; t += tickStep) {
+    const px = x(t);
+    svg.append(node("line", { x1: px, y1: box.top, x2: px, y2: box.bottom, class: "grid" }));
+    svg.append(node("text", { x: px, y: box.bottom + 22, "text-anchor": "middle", class: "tick" }, String(t)));
+  }
+  let month = new Date(first);
+  month.setUTCDate(1);
+  if (month.getTime() < first) month.setUTCMonth(month.getUTCMonth() + 1);
+  while (month.getTime() <= last) {
+    const py = y(month.toISOString().slice(0, 10));
+    svg.append(node("line", { x1: box.left, y1: py, x2: box.right, y2: py, class: "grid" }));
+    svg.append(node("text", { x: box.left - 10, y: py + 4, "text-anchor": "end", class: "tick" },
+      month.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })));
+    month.setUTCMonth(month.getUTCMonth() + 1);
+  }
+  svg.append(node("line", { x1: box.left, y1: box.bottom, x2: box.right, y2: box.bottom, class: "axis" }));
+  svg.append(node("line", { x1: box.left, y1: box.top, x2: box.left, y2: box.bottom, class: "axis" }));
+  for (const d of visible) {
+    const style = lines[d.line], px = x(d.minutes), py = y(d.date);
+    let point;
+    if (style.shape === "circle") point = node("circle", { cx: px, cy: py, r: 4.5 });
+    else if (style.shape === "square") point = node("rect", { x: px - 4, y: py - 4, width: 8, height: 8 });
+    else point = node("path", { d: `M ${px} ${py - 5} L ${px + 5} ${py} L ${px} ${py + 5} L ${px - 5} ${py} Z` });
+    point.setAttribute("class", "point");
+    point.setAttribute("fill", style.colour);
+    const uncertain = d.start_uncertain || d.end_uncertain ? "; start or end uncertain" : "";
+    const strike = d.direct_strike ? "; includes a direct strike-action label" :
+      d.strike_recovery ? "; labelled as strike recovery" : "";
+    point.append(node("title", {}, `${style.name} · service day ${d.date} · first recorded ${d.start}\n` +
+      `${d.minutes} eligible disruption minutes; ${d.elapsed} elapsed minutes${uncertain}${strike}`));
+    svg.append(point);
+  }
+  svg.append(node("text", { x: (box.left + box.right) / 2, y: 690, "text-anchor": "middle", class: "axis-title" },
+    "Recorded eligible disruption minutes per episode"));
+  svg.append(node("text", { x: 18, y: (box.top + box.bottom) / 2, "text-anchor": "middle",
+    transform: `rotate(-90 18 ${(box.top + box.bottom) / 2})`, class: "axis-title" }, "Service date"));
+};
+document.querySelectorAll('input[type="checkbox"]').forEach(input => input.addEventListener("change", draw));
+document.querySelector("#period").textContent =
+  `Shared weekdays: ${data.first} to ${data.last}. Hammersmith & City is excluded because its missing data are related to disruption.`;
+draw();
+</script>
+</body>
+</html>
