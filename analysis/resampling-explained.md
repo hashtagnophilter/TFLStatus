@@ -5,6 +5,30 @@ rush-hour comparisons as examples. The actual figures below use the shared
 weekdays from **10 February to 18 December 2026**. They describe TfL-reported
 line status, not individual train punctuality or extra passenger journey time.
 
+## In short: why resample?
+
+The 45 recorded weeks provide substantial coverage. If the question is simply
+what happened during those weeks, the observed morning-versus-evening
+difference answers it; resampling does not change that result. Resampling
+helps with a further question: **how much does the overall difference depend
+on the particular mix of recorded weeks?** It does this by repeatedly
+recalculating the comparison with some weeks selected more than once and
+others not selected. [PJ] it is basically factoring in the distribution of the events because only a few weeks or days could be holding most of the disruptions.
+
+For example, imagine a week of severe track damage affected only evenings.
+Suppose the observed evening-minus-morning difference was **+20 percentage
+points**, but the resampled 95% range was **−5 to +40 points**. Both numbers
+are invented. The observed +20 describes the recorded period, including the
+real disruption. The wide range crossing zero would suggest that the size,
+and even the direction, of the overall difference is sensitive to the mix
+of weeks. It would be less convincing to conclude that evenings are
+*generally* worse based on the headline number alone.
+
+A wide range does not, by itself, prove that one exceptional week caused the
+uncertainty: the underlying weeks need to be examined to establish that.
+Neither substantial coverage nor resampling guarantees that the recorded
+period represents another year, which may have different disruptions.
+
 ## The simple idea
 
 Imagine each recorded week is a box of Lego. One box might contain lots of
